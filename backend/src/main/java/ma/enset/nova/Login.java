@@ -80,14 +80,21 @@ class Login implements ApplicationRunner {
         return session;
     }
 
+    private void empty(Map<String,Object> input) {
+        if (input!=null && !input.isEmpty())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Paramètres inattendus");
+    }
+
     @PostMapping("/sessions")
-    Profile session(@AuthenticationPrincipal Jwt jwt) {
+    Profile session(@AuthenticationPrincipal Jwt jwt, @RequestBody(required=false) Map<String,Object> input) {
+        empty(input);
         return new Profile(jwt.getClaimAsString("name"), jwt.getClaimAsString("role"),
             open(UUID.fromString(jwt.getId()), jwt.getSubject()));
     }
 
     @PostMapping("/auth/logout")
-    ResponseEntity<Void> logout(@AuthenticationPrincipal Jwt jwt) {
+    ResponseEntity<Void> logout(@AuthenticationPrincipal Jwt jwt, @RequestBody(required=false) Map<String,Object> input) {
+        empty(input);
         db.update("delete from logins where id=?",UUID.fromString(jwt.getId()));
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE,cookie("",0)).build();
     }

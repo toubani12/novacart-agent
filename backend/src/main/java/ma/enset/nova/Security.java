@@ -13,9 +13,22 @@ import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.servlet.config.annotation.*;
+import org.springframework.web.servlet.HandlerInterceptor;
+import jakarta.servlet.http.*;
 
 @Configuration
-class Security {
+class Security implements WebMvcConfigurer {
+    @Override public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(new HandlerInterceptor() {
+            @Override public boolean preHandle(HttpServletRequest request,HttpServletResponse response,Object handler) {
+                if (request.getQueryString()==null) return true;
+                response.setStatus(400);
+                return false;
+            }
+        }).addPathPatterns("/api/**");
+    }
+
     @Bean SecretKey key(@Value("${JWT_SECRET}") String secret) {
         var bytes = secret.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < 32) throw new IllegalStateException("Secret de signature trop court");

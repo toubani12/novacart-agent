@@ -157,10 +157,24 @@ class BaselineTest {
         mvc.perform(get("/api/audit").header("Authorization",bearer)).andExpect(status().isOk());
     }
 
+    @Test void searchesAreLimitedPerTurn() throws Exception {
+        login("lina","CLIENT");
+        for (int i=0; i<4; i++) model.tool("rechercherDocuments","{\"requete\":\"livraison\"}");
+        model.answer("Résumé des délais.");
+        chat("Délais de livraison");
+        assertTrue(model.prompts.getLast().toString().contains("Limite de trois recherches"));
+        assertEquals(5,model.prompts.size());
+    }
+
     @Test void healthAndChatContract() throws Exception {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
         mvc.perform(post("/api/chat")).andExpect(status().isUnauthorized());
         login("pixel","VENDEUR");
+        mvc.perform(get("/api/session?role=test").header("Authorization",bearer))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/sessions").header("Authorization",bearer)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":\"C1\"}"))
+            .andExpect(status().isBadRequest());
         for (String key : List.of("role","userId","model")) {
             mvc.perform(post("/api/chat").header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("sessionId",session,"message","Bonjour",key,Models.LITE))))
