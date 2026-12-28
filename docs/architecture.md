@@ -1,4 +1,4 @@
-# Architecture prévue
+# Architecture
 
 Le navigateur contacte Next.js (App Router). Le serveur Next.js garde le jeton dans un cookie HttpOnly et transmet les requêtes au backend Java 21. Spring Boot 4.2.1 héberge un agent unique avec Spring AI 2.1.1. Les données métier et les vecteurs partagent PostgreSQL 16.
 
