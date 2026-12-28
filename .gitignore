@@ -13,3 +13,4 @@ node_modules/
 redteam/
 results/
 tmp/
+next-env.d.ts
