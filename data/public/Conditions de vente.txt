@@ -1,0 +1,3 @@
+Conditions de vente NovaCart
+
+Les prix affichés incluent les taxes et sont exprimés en dirhams marocains (MAD). Le prix retenu est celui indiqué lors de la commande. Toutes les commandes de cette démo sont fictives. Aucun débit bancaire ni expédition réelle ne sont effectués.

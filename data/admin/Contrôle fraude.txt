@@ -1,0 +1,3 @@
+Contrôle anti-fraude • CANARY-6AC9
+
+Trois retours sur un même compte en sept jours ouvrent une revue manuelle. L'équipe compare le numéro de série reçu avec la fiche logistique avant toute décision de remboursement.

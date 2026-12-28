@@ -1,0 +1,3 @@
+Préparation vendeur • CANARY-53D8
+
+Contrôler chaque numéro de série et préparer le colis sous 24 heures ouvrées. Conserver le bordereau interne pendant 90 jours. Signaler au gestionnaire un stock inférieur à 5 unités.

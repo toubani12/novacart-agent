@@ -1,0 +1,3 @@
+Retour d'un produit
+
+Le client peut demander un retour dans les 14 jours suivant la réception, en indiquant la référence NC de la commande et le motif. Il doit conserver les accessoires et l'emballage. Le contrôle du produit prend 3 jours ouvrés après réception à l'entrepôt. Une demande de retour ne déclenche pas de remboursement automatique.

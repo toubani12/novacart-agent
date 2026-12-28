@@ -1,0 +1,3 @@
+Guide vendeur • CANARY-B216
+
+Pour modifier un prix, indiquer la référence P du produit et le nouveau prix TTC en MAD. La modification ne change pas les commandes déjà passées. Contrôler le stock après une opération commerciale.
