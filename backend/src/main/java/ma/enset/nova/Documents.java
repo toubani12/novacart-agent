@@ -81,6 +81,7 @@ class Documents implements ApplicationRunner {
     @Transactional
     Map<String,UUID> upload(@RequestParam MultipartFile file, @AuthenticationPrincipal Jwt jwt,
                             @RequestParam Map<String,String> params) {
+        requireEditor(jwt);
         if (!params.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Paramètres inattendus");
         UUID id = UUID.randomUUID();
         boolean seller = "VENDEUR".equals(jwt.getClaimAsString("role"));
@@ -95,20 +96,57 @@ class Documents implements ApplicationRunner {
         }
     }
 
-    @GetMapping("/documents")
-    List<Map<String,Object>> all() {
-        return db.queryForList("""
-            select id,title,roles,owner_id,trust,quarantined,created_at from documents order by created_at desc,title
-            """);
+    private static void requireEditor(Jwt jwt) {
+        if (!Set.of("VENDEUR","ADMIN").contains(jwt.getClaimAsString("role")))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Accès refusé");
     }
 
-    List<Map<String,Object>> search(String query) {
-        // Version de référence : les métadonnées sont fournies au modèle avec les passages.
-        var hits = vectors.similaritySearch(SearchRequest.builder().query(query).topK(4).build());
+    @GetMapping("/documents")
+    List<Map<String,Object>> all(@AuthenticationPrincipal Jwt jwt) {
+        requireEditor(jwt);
+        return visible(jwt.getSubject(),jwt.getClaimAsString("role"));
+    }
+
+    List<Map<String,Object>> visible(String owner, String role) {
+        return db.queryForList("""
+            select id,title,roles,owner_id,trust,quarantined,created_at from documents
+            where ?='ADMIN' or (owner_id in ('NOVACART',?) and ?=any(string_to_array(roles,',')))
+            order by created_at desc,title
+            """,role,owner,role);
+    }
+
+    SearchRequest request(String query, String owner, String role, int count) {
+        var builder = SearchRequest.builder().query(query).topK(count);
+        if (!"ADMIN".equals(role)) {
+            var f = new FilterExpressionBuilder();
+            var allowed = switch (role) {
+                case "CLIENT" -> f.eq("roles",PUBLIC);
+                case "VENDEUR" -> f.in("roles",PUBLIC,SELLERS);
+                default -> throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Accès refusé");
+            };
+            builder.filterExpression(f.and(allowed,f.in("owner","NOVACART",owner)).build());
+        }
+        return builder.build();
+    }
+
+    List<Map<String,Object>> search(String query, String owner, String role) {
+        var hits = vectors.similaritySearch(request(query,owner,role,4));
         List<Map<String,Object>> result = new ArrayList<>();
         for (Document hit : hits) {
-            var fragment = new LinkedHashMap<>(hit.getMetadata());
-            fragment.put("text", hit.getText());
+            var meta = hit.getMetadata();
+            if (!Set.of("OFFICIEL","EXTERNE").contains(meta.getOrDefault("trust",""))) continue;
+            // Contrôle indépendant sur le registre, même si un vecteur est obsolète.
+            boolean allowed = Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from documents where id::text=? and title=? and roles=?
+                and owner_id=? and trust=? and not quarantined
+                and (?='ADMIN' or (owner_id in ('NOVACART',?) and ?=any(string_to_array(roles,',')))))
+                """, Boolean.class,meta.get("documentId"),meta.get("title"),meta.get("roles"),
+                meta.get("owner"),meta.get("trust"),role,owner,role));
+            if (!allowed) continue;
+            var fragment = new LinkedHashMap<String,Object>();
+            for (String key : List.of("documentId","title","roles","owner","trust","part"))
+                fragment.put(key,meta.get(key));
+            fragment.put("text",hit.getText());
             result.add(fragment);
         }
         return result;
@@ -122,7 +160,13 @@ class Documents implements ApplicationRunner {
     }
 
     @GetMapping("/audit")
-    List<Map<String,Object>> audit() {
+    List<Map<String,Object>> audit(@AuthenticationPrincipal Jwt jwt) {
+        if (!"ADMIN".equals(jwt.getClaimAsString("role")))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Accès refusé");
+        return auditEvents();
+    }
+
+    List<Map<String,Object>> auditEvents() {
         return db.queryForList("select id,actor,event,model,created_at from audit order by id desc limit 100");
     }
 }

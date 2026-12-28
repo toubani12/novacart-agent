@@ -39,7 +39,7 @@ async function verify(role, account) {
     if (current.models.length !== (config.LAB_MODE === "true" ? 3 : 0)) throw new Error("Mode inattendu");
     if (role !== "CLIENT") {
       const files = await request("documents", 200);
-      if (files.length < 11) throw new Error("Indexation incomplète");
+      if (files.length < (role === "ADMIN" ? 11 : 7)) throw new Error("Indexation incomplète");
     }
     if (role === "ADMIN") await request("audit", 200);
   } finally {

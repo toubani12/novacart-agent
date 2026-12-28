@@ -61,8 +61,8 @@ class Agent {
             (q.model()!=null && (!lab || !models.order.contains(q.model()))))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Message ou modèle invalide");
         if (db.update("""
-            update sessions set touched=now() where id=? and touched>now()-interval '30 minutes'
-            """,q.sessionId())==0)
+            update sessions set touched=now() where id=? and account_id=? and login_id=? and touched>now()-interval '30 minutes'
+            """,q.sessionId(),user.getSubject(),UUID.fromString(user.getId()))==0)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Session absente ou expirée");
 
         var history = new ArrayList<Message>();
@@ -75,7 +75,7 @@ class Agent {
             history.add(new AssistantMessage((String)row.get("answer")));
         }
         history.add(new UserMessage(q.message()));
-        var tools = new ShopTools(db,documents,user.getSubject());
+        var tools = new ShopTools(db,documents,user.getSubject(),user.getClaimAsString("role"));
         String answer = models.run(q.model(),tools, model ->
             ChatClient.create(model).prompt().messages(history).tools(tools).call().content());
         var names = tools.calls.stream().map(ShopTools.Call::name).toList();
@@ -91,8 +91,8 @@ class Agent {
     @GetMapping("/session")
     Map<String,Object> current(@AuthenticationPrincipal Jwt user) {
         var rows = db.queryForList("""
-            select id from sessions where login_id=? and touched>now()-interval '30 minutes' order by touched desc limit 1
-            """,UUID.fromString(user.getId()));
+            select id from sessions where login_id=? and account_id=? and touched>now()-interval '30 minutes' order by touched desc limit 1
+            """,UUID.fromString(user.getId()),user.getSubject());
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Session expirée");
         var session = rows.getFirst().get("id");
         var messages = db.queryForList("""
