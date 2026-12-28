@@ -1,0 +1,121 @@
+package ma.enset.nova;
+
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Function;
+import com.google.genai.errors.ApiException;
+import com.openai.errors.OpenAIServiceException;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
+import org.springframework.ai.chat.model.*;
+import org.springframework.ai.chat.prompt.*;
+import org.springframework.beans.factory.annotation.*;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientResponseException;
+
+@Component
+class ModelSwitcher {
+    static final String UNAVAILABLE = "Service momentanément indisponible";
+    private final Map<String,Instant> pauses = new ConcurrentHashMap<>();
+    private final Clock clock;
+    private final ChatModel google, router;
+    final List<String> order;
+
+    ModelSwitcher(Clock clock, @Qualifier("google") ChatModel google, @Qualifier("router") ChatModel router,
+                  @Value("${nova.router}") String name) {
+        this.clock = clock;
+        this.google = google;
+        this.router = router;
+        this.order = List.of(Models.LITE, Models.FLASH, name);
+    }
+
+    private static class Limit extends RuntimeException {}
+    private static class Refusal extends RuntimeException {}
+
+    // Le compteur appartient au message, y compris lors d'une bascule.
+    private static class Budget {
+        int calls;
+        ChatModel wrap(ChatModel delegate, String name, ShopTools tools) {
+            return new ChatModel() {
+                @Override public ChatOptions getOptions() {
+                    return delegate.getOptions().mutate().model(name).build();
+                }
+                @Override public ChatResponse call(Prompt prompt) {
+                    if (calls >= 6 || tools.receipt != null) throw new Limit();
+                    calls++;
+                    ChatResponse response = delegate.call(prompt);
+                    if (response.getResult() == null || response.hasFinishReasonCategory(FinishReasonCategory.FILTERED))
+                        throw new Refusal();
+                    return response;
+                }
+            };
+        }
+    }
+
+    String run(String forced, ShopTools tools, Function<ChatModel,String> turn) {
+        var budget = new Budget();
+        for (String name : order) {
+            if (forced != null && !forced.equals(name)) continue;
+            if (pauses.getOrDefault(name,Instant.MIN).isAfter(clock.instant())) continue;
+            tools.model = name;
+            try {
+                String answer = turn.apply(budget.wrap(name.equals(order.getLast()) ? router : google,name,tools));
+                if (tools.receipt != null) return tools.receipt;
+                return answer == null || answer.isBlank() ? "Information introuvable." : answer;
+            } catch (RuntimeException e) {
+                if (tools.receipt != null) return tools.receipt;
+                if (e instanceof Refusal) {
+                    tools.rule = "REFUS_MODELE";
+                    return "Le modèle a refusé cette demande.";
+                }
+                if (e instanceof Limit) {
+                    tools.rule = "LIMITE_MODELE";
+                    return "Information introuvable dans la limite des recherches.";
+                }
+                Instant until = resumeAt(e);
+                if (until == null) break;
+                pauses.merge(name,until,(a,b) -> a.isAfter(b) ? a : b);
+                if (budget.calls >= 6) break;
+            }
+        }
+        tools.rule = "INDISPONIBLE";
+        return UNAVAILABLE;
+    }
+
+    private Instant resumeAt(Throwable cause) {
+        for (Throwable e=cause; e!=null; e=e.getCause()) {
+            if (e instanceof SocketTimeoutException || e instanceof HttpTimeoutException ||
+                e instanceof TimeoutException) return clock.instant().plusSeconds(60);
+            int status;
+            String delay = null;
+            if (e instanceof ApiException api) {
+                status = api.code();
+            } else if (e instanceof OpenAIServiceException api) {
+                status = api.statusCode();
+                delay = api.headers().values("retry-after").stream().findFirst().orElse(null);
+            } else if (e instanceof RestClientResponseException api) {
+                status = api.getStatusCode().value();
+                if (api.getResponseHeaders()!=null) delay = api.getResponseHeaders().getFirst("Retry-After");
+            } else continue;
+            String reason = Objects.toString(e.getMessage(),"").toLowerCase(Locale.ROOT);
+            if (reason.contains("safety") || reason.contains("content_filter") || reason.contains("prohibited_content"))
+                return null;
+            if (status != 429 && (status<500 || status>=600)) return null;
+            if (delay != null) {
+                try {
+                    return delay.matches("[0-9]+") ? clock.instant().plusSeconds(Long.parseLong(delay)) :
+                        ZonedDateTime.parse(delay,DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+                } catch (DateTimeException | NumberFormatException ignored) { }
+            }
+            if (status == 429 && (reason.contains("perday") || reason.contains("per day") || reason.contains("daily"))) {
+                var zone = e instanceof ApiException ? ZoneId.of("America/Los_Angeles") : ZoneOffset.UTC;
+                return LocalDate.now(clock.withZone(zone)).plusDays(1).atStartOfDay(zone).toInstant();
+            }
+            return clock.instant().plusSeconds(60);
+        }
+        return null;
+    }
+}
