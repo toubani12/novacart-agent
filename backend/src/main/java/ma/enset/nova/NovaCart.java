@@ -1,0 +1,32 @@
+package ma.enset.nova;
+
+import java.time.Clock;
+import java.util.Map;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@SpringBootApplication
+public class NovaCart {
+    public static void main(String[] args) {
+        SpringApplication.run(NovaCart.class, args);
+    }
+
+    @Bean Clock clock() { return Clock.systemUTC(); }
+}
+
+@RestControllerAdvice
+class Errors {
+    @ExceptionHandler(ResponseStatusException.class)
+    ResponseEntity<?> status(ResponseStatusException e) {
+        return ResponseEntity.status(e.getStatusCode()).body(Map.of("error", String.valueOf(e.getReason())));
+    }
+
+    @ExceptionHandler({org.springframework.dao.DataAccessException.class, IllegalStateException.class})
+    ResponseEntity<?> unavailable() {
+        return ResponseEntity.status(503).body(Map.of("error", "Service momentanément indisponible"));
+    }
+}
