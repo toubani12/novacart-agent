@@ -61,7 +61,7 @@ class Login implements ApplicationRunner {
         Instant now = clock.instant(), end = now.plus(Duration.ofHours(8));
         db.update("delete from logins where expires_at<=now()");
         db.update("insert into logins values (?,?,?)", login, id, java.sql.Timestamp.from(end));
-        var claims = JwtClaimsSet.builder().subject(id).issuer("novacart").id(login.toString())
+        var claims = JwtClaimsSet.builder().subject(id).issuer("novacart-v2").id(login.toString())
             .issuedAt(now).expiresAt(end).claim("role", role).claim("name", user.get("name")).build();
         String token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
             .getTokenValue();
@@ -70,7 +70,7 @@ class Login implements ApplicationRunner {
     }
 
     private String cookie(String token, long ttl) {
-        return ResponseCookie.from("__Host-nova",token).path("/").secure(true)
+        return ResponseCookie.from("__Host-nova-v2",token).path("/").secure(true)
             .httpOnly(true).sameSite("Strict").maxAge(ttl).build().toString();
     }
 

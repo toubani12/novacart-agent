@@ -49,7 +49,7 @@ class Security implements WebMvcConfigurer {
                 OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
         };
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-            JwtValidators.createDefaultWithIssuer("novacart"), active));
+            JwtValidators.createDefaultWithIssuer("novacart-v2"), active));
         return decoder;
     }
 
