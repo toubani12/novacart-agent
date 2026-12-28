@@ -45,7 +45,7 @@ legend,label{display:block;font-size:14px;font-weight:720;padding:0}
 input::placeholder,textarea::placeholder{color:#8a95ab}
 .submit{width:100%;margin-top:29px;height:54px;box-shadow:0 6px 18px #284eee26}
 .foot,.pill,.thinking,.refs,.row,header,.models,.notice{display:flex;align-items:center;gap:8px}
-.foot{align-self:end}
+.foot{grid-row:3;align-self:end}
 i{height:7px;width:7px;border-radius:50%;background:#21b083}
 [role=alert]{color:#a62538;background:#fff1f2;border-radius:10px;font-size:14px;margin:12px auto 0;padding:10px 14px}
 .workspace{display:grid;grid-template-columns:268px 1fr;height:100dvh;overflow:hidden}

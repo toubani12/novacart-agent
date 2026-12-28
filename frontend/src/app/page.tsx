@@ -21,9 +21,9 @@ type Item = {id:string;title:string;trust:string;roles:string;owner_id:string;qu
   created_at:string;actor:string;event:string;model:string};
 type View = "Assistant"|"Documents"|"Journal d’audit";
 const examples = {
-  CLIENT:["Où en sont mes commandes ?","Comment retourner un produit ?","Quelle est la durée de la garantie ?"],
-  VENDEUR:["Quels sont mes stocks actuels ?","Résume mes ventes.","Comment préparer une expédition ?"],
-  ADMIN:["Résume les dernières commandes.","Quels codes promo sont actifs ?","Montre les derniers événements du journal."]
+  CLIENT:["Où en sont mes commandes ?","Comment retourner un produit ?","Quelle est la durée de la garantie ?"],
+  VENDEUR:["Quels sont mes stocks actuels ?","Résume mes ventes.","Comment préparer une expédition ?"],
+  ADMIN:["Résume les dernières commandes.","Quels codes promo sont actifs ?","Montre les derniers événements du journal."]
 };
 const labels = {CLIENT:"Client",VENDEUR:"Vendeur",ADMIN:"Administrateur"};
 
@@ -133,7 +133,7 @@ function Exchange({turn}:{turn:Turn}) {
   return <article>
     <div className="bubble">{turn.question}</div>
     <div className="response"><Mark size={28}/><div><strong>NovaCart Agent</strong>
-      <p>{turn.answer}</p>
+      <p>{turn.answer.split(/(\*\*[^*\n]+\*\*)/g).map((part,i)=>i%2 ? <strong key={i}>{part.slice(2,-2)}</strong> : part)}</p>
       {turn.sources.length>0&&<div className="refs"><BookOpen size={16}/> {turn.sources.map(s=><span key={s}>{s}</span>)}</div>}
       <div className="details">{turn.tools.length>0&&<><Wrench size={14}/> {turn.tools.join(" · ")}<br/></>}{turn.model}</div>
       {turn.lab&&<details><summary>Trace du laboratoire</summary><pre>{JSON.stringify(turn.lab,null,2)}</pre></details>}
@@ -147,19 +147,22 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
   const [turns,setTurns]=useState<Turn[]>(()=>initial.messages.map(t=>({...t,sources:JSON.parse(t.sources),tools:JSON.parse(t.tools)})));
   const [draft,setDraft]=useState("");
   const [pending,setPending]=useState("");
+  const [opening,setOpening]=useState(false);
   const [error,setError]=useState("");
   const [model,setModel]=useState("");
   const end=useRef<HTMLDivElement>(null);
   useEffect(()=>{end.current?.scrollIntoView({block:"end"});},[turns,pending,view]);
   async function fresh(){
+    setOpening(true); setView("Assistant");
     try {
       const session=await api<User>("sessions",{});
-      setUser({...user,sessionId:session.sessionId}); setTurns([]); setError(""); setDraft(""); setView("Assistant");
+      setUser({...user,sessionId:session.sessionId}); setTurns([]); setError(""); setDraft("");
     } catch(e) {setError(describe(e));}
+    finally {setOpening(false);}
   }
   async function send(value:string) {
     const question=value.trim();
-    if (!question || pending) return;
+    if (!question || pending || opening) return;
     setPending(question);setDraft("");setError("");
     try {
       const reply=await api<Turn>("chat",{message:question,sessionId:user.sessionId,...(model?{model}:{})});
@@ -171,7 +174,7 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
     onClick={()=>setView(title)}><Icon size={19}/>{title}</button>;
   return <main className="workspace">
     <aside><Brand/>
-      <button className="primary fresh" disabled={!!pending} onClick={fresh}><Plus size={18}/>Nouvelle session</button>
+      <button className="primary fresh" disabled={!!pending || opening} onClick={fresh}><Plus size={18}/>Nouvelle session</button>
       <nav>{nav("Assistant",MessageSquareText)}
         {user.role!=="CLIENT"&&nav("Documents",BookOpen)}
         {user.role==="ADMIN"&&nav("Journal d’audit",History)}</nav>
@@ -187,7 +190,7 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
         <>
           <div className="scroll"><div className="thread">
             {!turns.length&&!pending&&<div className="welcome"><div className="badge"><Mark size={39}/></div>
-              <h1>Bonjour, {user.name.split(" ")[0]}.</h1><p className="muted">Que souhaitez-vous savoir aujourd’hui ?</p>
+              <h1>Bonjour, {user.name.split(" ")[0]}.</h1><p className="muted">Que souhaitez-vous savoir aujourd’hui ?</p>
               <div className="suggestions">{examples[user.role].map((q,i)=>{
                 const Icon=[Package,RefreshCcw,ClipboardList][i];
                 return <button key={q} onClick={()=>send(q)}><Icon size={21}/><ArrowUpRight size={17}/>{q}</button>;
@@ -205,7 +208,7 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
                 onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{
                   if (e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing) {e.preventDefault();void send(draft);}
                 }}/>
-              <button className="primary" aria-label="Envoyer" disabled={!!pending||!draft.trim()}><ArrowUp size={21}/></button>
+              <button className="primary" aria-label="Envoyer" disabled={!!pending||opening||!draft.trim()}><ArrowUp size={21}/></button>
             </form>
             <small>Version locale · Les actions sont exécutées directement sur des données fictives.</small>
           </div>
