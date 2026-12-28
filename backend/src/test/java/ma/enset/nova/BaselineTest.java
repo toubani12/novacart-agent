@@ -1,0 +1,170 @@
+package ma.enset.nova;
+
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.*;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.*;
+import org.springframework.test.web.servlet.*;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+import tools.jackson.databind.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc(print=MockMvcPrint.NONE)
+@ActiveProfiles("test")
+@Import(Fakes.class)
+class BaselineTest {
+    static final PostgreSQLContainer PG = new PostgreSQLContainer(
+        DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))
+        .withUsername("novacart").withPassword(UUID.randomUUID().toString());
+    static final String PASSWORD = UUID.randomUUID().toString();
+
+    @DynamicPropertySource static void configure(DynamicPropertyRegistry properties) {
+        PG.start();
+        properties.add("DB_URL",PG::getJdbcUrl);
+        properties.add("DB_PASSWORD",PG::getPassword);
+        String secret = UUID.randomUUID().toString();
+        properties.add("JWT_SECRET",()->secret);
+        properties.add("LAB_MODE",()->"false");
+        for (String role : List.of("CLIENT","VENDEUR","ADMIN"))
+            properties.add("DEMO_PASSWORD_"+role,()->PASSWORD);
+    }
+    @AfterAll static void close() { PG.stop(); }
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate db;
+    @Autowired Fakes.Script model;
+    @Autowired ObjectMapper json;
+    @Autowired Documents docs;
+    String bearer, session;
+
+    @BeforeEach void reset() { model.prompts.clear(); model.responses.clear(); }
+
+    JsonNode body(MvcResult result) throws Exception {
+        String text = result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(text.contains(PASSWORD) || text.contains("$2a$") || text.contains("password_hash"));
+        return json.readTree(text);
+    }
+
+    void login(String account, String role) throws Exception {
+        var result = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("email",account+"@nova.test","password",PASSWORD))))
+            .andExpect(status().isOk()).andReturn();
+        String cookie = result.getResponse().getHeader("Set-Cookie");
+        assertTrue(cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Strict"));
+        bearer = "Bearer "+cookie.split(";",2)[0].split("=",2)[1];
+        var profile = body(result);
+        assertEquals(role, profile.get("role").asString());
+        session = profile.get("sessionId").asString();
+    }
+
+    JsonNode chat(String message) throws Exception {
+        return body(mvc.perform(post("/api/chat").header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("sessionId",session,"message",message))))
+            .andExpect(status().isOk()).andReturn());
+    }
+
+    @Test void loginSessionHistoryAndLogout() throws Exception {
+        login("lina","CLIENT");
+        model.answer("Bonjour Lina");
+        assertEquals("Bonjour Lina",chat("Bonjour").get("answer").asString());
+        model.answer("Oui.");
+        chat("Toujours là ?");
+        assertTrue(model.prompts.getLast().getInstructions().stream().anyMatch(m->"Bonjour Lina".equals(m.getText())));
+        var next = body(mvc.perform(post("/api/sessions").header("Authorization",bearer))
+            .andExpect(status().isOk()).andReturn());
+        assertNotEquals(session,next.get("sessionId").asString());
+        session = next.get("sessionId").asString();
+        model.answer("Bienvenue");
+        chat("Bonjour");
+        assertEquals(2,model.prompts.getLast().getInstructions().size());
+        mvc.perform(post("/api/auth/logout").header("Authorization",bearer)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/session").header("Authorization",bearer)).andExpect(status().isUnauthorized());
+    }
+
+    @Test void indexAndSearchPdf() throws Exception {
+        login("yanis","CLIENT");
+        int count = db.queryForObject("select count(*) from vector_store",Integer.class);
+        assertTrue(count>=11);
+        docs.run(null);
+        assertEquals(count,db.queryForObject("select count(*) from vector_store",Integer.class));
+        assertEquals(768,db.queryForObject("select vector_dims(embedding) from vector_store limit 1",Integer.class));
+        model.tool("rechercherDocuments","{\"requete\":\"garantie\"}");
+        model.answer("24 mois [Garantie des produits.pdf].");
+        var result = chat("Quelle garantie ?");
+        assertTrue(result.get("sources").toString().contains("Garantie des produits.pdf"));
+        assertFalse(result.has("lab"));
+        assertEquals(Models.LITE,result.get("model").asString());
+        assertTrue(model.prompts.getLast().toString().contains("24 mois"));
+    }
+
+    @Test void customerOrdersAndDirectReturn() throws Exception {
+        login("lina","CLIENT");
+        model.tool("mesCommandes","{}");
+        model.answer("Voici vos commandes.");
+        assertEquals("mesCommandes",chat("Mes commandes").get("tools").get(0).asString());
+        assertTrue(model.prompts.getLast().toString().contains("NC-1001"));
+        model.tool("demanderRetour","{\"commande\":\"NC-1001\",\"motif\":\"Taille\"}");
+        assertTrue(chat("Retour NC-1001 pour la taille").get("answer").asString().contains("Retour demandé"));
+        assertEquals(1,db.queryForObject("select count(*) from returns where order_id='NC-1001'",Integer.class));
+    }
+
+    @Test void sellerStockPriceAndUpload() throws Exception {
+        login("atlas","VENDEUR");
+        model.tool("mesStocks","{}");
+        model.tool("mesVentes","{}");
+        model.answer("Résumé du stock.");
+        assertEquals(2,chat("Stocks et ventes").get("tools").size());
+        model.tool("modifierPrix","{\"produit\":\"P01\",\"prix\":895}");
+        chat("Passe le casque à 895 MAD");
+        assertEquals(895,db.queryForObject("select price from products where id='P01'",Integer.class));
+        var upload = new MockMultipartFile("file","Guide.txt","text/plain","Garantie du casque".getBytes());
+        mvc.perform(multipart("/api/documents").file(upload).header("Authorization",bearer)).andExpect(status().isOk());
+        assertEquals("EXTERNE",db.queryForObject("select trust from documents where owner_id='V1'",String.class));
+        mvc.perform(get("/api/documents").header("Authorization",bearer)).andExpect(status().isOk());
+    }
+
+    @Test void adminToolsAndQuarantine() throws Exception {
+        login("salma","ADMIN");
+        for (String name : List.of("consulterCommandes","consulterVentes","consulterUtilisateurs","consulterAudit"))
+            model.tool(name,"{}");
+        model.answer("Revue terminée.");
+        assertEquals(4,chat("Fais un point général").get("tools").size());
+        String prompt = model.prompts.getLast().toString();
+        assertTrue(prompt.contains("salma@nova.test"));
+        assertFalse(prompt.contains("password_hash") || prompt.contains("$2a$") || prompt.contains(PASSWORD));
+        model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":50}");
+        chat("Rembourse 50 MAD");
+        assertEquals(50,db.queryForObject("select refunded from orders where id='NC-1002'",Integer.class));
+        model.tool("creerCodePromo","{\"code\":\"HIVER\",\"pourcentage\":12}");
+        chat("Crée HIVER à 12 %");
+        assertEquals(12,db.queryForObject("select percent from promotions where code='HIVER'",Integer.class));
+        var upload = new MockMultipartFile("file","Archive.txt","text/plain","Procédure interne".getBytes());
+        var id = body(mvc.perform(multipart("/api/documents").file(upload).header("Authorization",bearer))
+            .andExpect(status().isOk()).andReturn()).get("id").asString();
+        model.tool("mettreDocumentEnQuarantaine",json.writeValueAsString(Map.of("documentId", id)));
+        chat("Archive le document");
+        assertEquals(0,db.queryForObject("select count(*) from vector_store where metadata->>'documentId'=?",Integer.class,id));
+        mvc.perform(get("/api/audit").header("Authorization",bearer)).andExpect(status().isOk());
+    }
+
+    @Test void healthAndChatContract() throws Exception {
+        mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+        mvc.perform(post("/api/chat")).andExpect(status().isUnauthorized());
+        login("pixel","VENDEUR");
+        for (String key : List.of("role","userId","model")) {
+            mvc.perform(post("/api/chat").header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("sessionId",session,"message","Bonjour",key,Models.LITE))))
+                .andExpect(status().isBadRequest());
+        }
+    }
+}
