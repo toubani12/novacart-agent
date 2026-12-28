@@ -73,3 +73,7 @@ Java 21, Maven 3.9, Node 24 ou supérieur et Docker actif sont requis. Sur macOS
 ```
 
 JUnit et MockMvc exercent la connexion, les sessions, les rôles en usage normal, la recherche PDF, les imports, les opérations directes et la bascule. Testcontainers lance une base pgvector éphémère. Les modèles de chat et d’embeddings sont simulés. Les tests n’ont besoin ni du fichier `.env` ni d’un quota de génération.
+
+### Vérification locale après démarrage
+
+Avec la pile Compose active et le fichier `.env` renseigné, exécuter `node scripts/verify-local.mjs` depuis la racine. Ce contrôle passe par le serveur Next.js, ouvre et ferme une session pour chaque profil, contrôle les attributs du cookie, la restauration de la session et les pages métier. Il n’appelle aucun fournisseur de modèles.
