@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+target/
+node_modules/
+.next/
+.DS_Store
+.vercel/
+*.log
+*.tsbuildinfo
+.idea/
+.vscode/
+redteam/
+results/
+tmp/
