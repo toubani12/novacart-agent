@@ -1,0 +1,39 @@
+name: Serveur
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Action sur le serveur Azure
+        type: choice
+        options: [reveiller, veille, arreter]
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: azure-novacart
+jobs:
+  serveur:
+    name: ${{ inputs.action }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - env:
+          ACTION: ${{ inputs.action }}
+        run: |
+          case "$ACTION" in
+            reveiller) scripts/azure.sh replicas 1 ;;
+            veille) scripts/azure.sh replicas 0 ;;
+            arreter) scripts/azure.sh arreter ;;
+          esac

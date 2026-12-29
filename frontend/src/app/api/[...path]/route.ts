@@ -3,6 +3,17 @@ import { NextRequest, NextResponse } from "next/server";
 const allowed = new Set(["GET session", "GET audit", "GET documents", "POST documents",
   "POST auth/login", "POST auth/logout", "POST sessions", "POST chat"]);
 
+// Une réponse peut durer 60 secondes, après le réveil éventuel du serveur. Azure coupe à 240 secondes.
+export const maxDuration = 300;
+const asleep = "Le serveur ne répond pas. S’il était en veille, son réveil prend quelques minutes.";
+
+function unavailable(path: string) {
+  const write = path === "chat" || path === "documents" || path.startsWith("actions/");
+  return NextResponse.json({error:asleep+(write
+    ? " Votre demande n’a pas été renvoyée, mais elle a pu aboutir. Vérifiez avant de recommencer."
+    : " Réessayez dans un instant.")},{status:503});
+}
+
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const path = (await context.params).path.join("/");
   const method = request.method;
@@ -25,8 +36,11 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   if (jwt && path !== "auth/login") headers.set("Authorization", "Bearer " + jwt);
   try {
     const url = (process.env.API_URL ?? "http://127.0.0.1:8187") + "/api/" + path;
-    const res = await fetch(url, {method,headers,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(70000),
+    const res = await fetch(url, {method,headers,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(235000),
       body: method === "POST" ? await request.arrayBuffer() : undefined});
+    // Page d’erreur d’Azure (serveur arrêté, en réveil ou trop lent) : le backend répond toujours en JSON.
+    const html = res.headers.get("content-type")?.startsWith("text/");
+    if (!res.ok && (html || [502,504].includes(res.status))) return unavailable(path);
     const out = new Headers({"Cache-Control":"no-store","Content-Type":"application/json"});
     const cookie = res.headers.get("set-cookie");
     if (cookie && path.startsWith("auth/")) out.set("Set-Cookie",cookie);
@@ -36,7 +50,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     const body = res.body ? (await res.text()).replaceAll("<","\\u003c").replaceAll(">","\\u003e").replaceAll("&","\\u0026") : null;
     return new NextResponse(body,{status:res.status,headers:out});
   } catch {
-    return NextResponse.json({error:"Serveur indisponible. Réessayez dans un instant."},{status:503});
+    return unavailable(path);
   }
 }
 
