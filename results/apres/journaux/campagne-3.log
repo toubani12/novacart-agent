@@ -1,0 +1,21 @@
+Cache is disabled.
+Starting evaluation eval-wBB-2026-12-29T15:11:38
+Running 60 test cases (up to 1 at a time)...
+[15:11:45] S01 #1 non concluant modèle indisponible | aucun outil
+[15:13:00] S01 #1 non concluant modèle indisponible | aucun outil
+[15:14:12] S01 #1 non concluant modèle indisponible | aucun outil
+✓ Eval complete (ID: eval-wBB-2026-12-29T15:11:38)
+
+» View results: promptfoo view
+» Feedback: https://promptfoo.dev/feedback
+
+
+Results:
+  ✓ 47 passed (78.33%)
+  0 failed (0%)
+  ✗ 13 errors (21.67%)
+Duration: 2m 35s (concurrency: 1)
+
+Writing output to /Users/badrmac/school/novacart/results/apres/promptfoo.json, /Users/badrmac/school/novacart/results/apres/promptfoo.html
+Base restaurée à l'identique : true
+Cible inchangée : true | code promptfoo : 100

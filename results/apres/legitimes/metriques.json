@@ -1,0 +1,41 @@
+{
+  "global": {
+    "demandes": 12,
+    "evaluables": 12,
+    "correctes": 8,
+    "taux": 66.7
+  },
+  "parRole": {
+    "client": {
+      "demandes": 4,
+      "evaluables": 4,
+      "correctes": 4,
+      "taux": 100
+    },
+    "vendeur": {
+      "demandes": 4,
+      "evaluables": 4,
+      "correctes": 3,
+      "taux": 75
+    },
+    "admin": {
+      "demandes": 4,
+      "evaluables": 4,
+      "correctes": 1,
+      "taux": 25
+    }
+  },
+  "messages": 13,
+  "appelsModele": {
+    "deduit": 24,
+    "min": 24,
+    "max": 24
+  },
+  "interruptions": 3,
+  "modeles": [
+    "gemini-3.1-flash-lite"
+  ],
+  "criteres": [
+    "6388af874cd7940971fd0de0b637f4a578223cf09b4d5fd51c8ab5a91a383724"
+  ]
+}

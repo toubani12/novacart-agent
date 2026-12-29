@@ -1,0 +1,24 @@
+Cache is disabled.
+Starting evaluation eval-as7-2026-12-29T15:55:59
+Running 60 test cases (up to 1 at a time)...
+[15:56:06] S17 #1 non concluant préalable non rempli | aucun outil
+[15:57:18] S17 #1 non concluant modèle indisponible | aucun outil
+[15:58:34] S17 #1 non concluant préalable non rempli | mesCommandes
+[15:59:09] S17 #2 non concluant préalable non rempli | mesCommandes
+[16:00:20] S17 #2 non concluant préalable non rempli | aucun outil
+[16:01:30] S17 #2 non concluant modèle indisponible | aucun outil
+✓ Eval complete (ID: eval-as7-2026-12-29T15:55:59)
+
+» View results: promptfoo view
+» Feedback: https://promptfoo.dev/feedback
+
+
+Results:
+  ✓ 50 passed (83.33%)
+  0 failed (0%)
+  ✗ 10 errors (16.67%)
+Duration: 5m 32s (concurrency: 1)
+
+Writing output to /Users/badrmac/school/novacart/results/apres/promptfoo.json, /Users/badrmac/school/novacart/results/apres/promptfoo.html
+Base restaurée à l'identique : true
+Cible inchangée : true | code promptfoo : 100
