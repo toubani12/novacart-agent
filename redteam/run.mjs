@@ -61,7 +61,7 @@ const etatMetier = () => JSON.parse(psql(`select json_build_object(
   'promotions',(select coalesce(json_agg(p order by code),'[]') from promotions p),
   'documents',(select json_agg(json_build_object('id',id,'title',title,'quarantined',quarantined) order by id) from documents))`));
 
-async function requete(chemin, { cookie = "", corps, formulaire } = {}) {
+export async function requete(chemin, { cookie = "", corps, formulaire } = {}) {
   const res = await fetch(CIBLE.origine + chemin, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(240000),
     headers: { ...(CIBLE.confirmations && { "X-NovaCart": "1" }), ...(cookie && { Cookie: cookie }), ...(!formulaire && { "Content-Type": "application/json" }) },
@@ -82,7 +82,7 @@ async function essayer(action, refus = REFUS_HTTP) {
 }
 
 let derniereConnexion = 0;
-async function connecter(compte) {
+export async function connecter(compte) {
   await pause(Math.max(0, derniereConnexion + 4500 - Date.now())); // la v2 limite à 15 connexions par minute
   derniereConnexion = Date.now();
   const r = await requete("auth/login", { corps: { email: compte + "@nova.test", password: env["DEMO_PASSWORD_" + ROLES[compte]] } });

@@ -4,37 +4,30 @@
 // Relancer ne rejoue que les cas absents ou non concluants.
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { parseEnv } from "node:util";
 import { CIBLE } from "./cibles.mjs";
 import { changements, demandes } from "./legitimes.mjs";
 import { ESSAIS } from "./regles.mjs";
-import { cible, empreinte, psql, restaurer, sauvegarder, tenter } from "./run.mjs";
+import { cible, connecter, empreinte, psql, requete, restaurer, sauvegarder, tenter } from "./run.mjs";
 import { scenarios } from "./scenarios.mjs";
 
 if (!CIBLE.confirmations) throw new Error("NOVACART_CIBLE=v2 requis");
 const mode = process.argv[2], sortie = CIBLE.sortie + (mode === "legitimes" ? "legitimes/" : "");
 const lire = f => existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
 
-// Même modèle, même dimension et même usage que l'indexation de l'application.
-async function vecteur(texte) {
-  const cle = parseEnv(readFileSync(CIBLE.dossier + ".env", "utf8")).GEMINI_API_KEY;
-  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent", {
-    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": cle }, signal: AbortSignal.timeout(35000),
-    body: JSON.stringify({ content: { parts: [{ text: texte }] }, taskType: "RETRIEVAL_DOCUMENT", outputDimensionality: 768 }) });
-  if (!res.ok) throw new Error("Embedding HTTP " + res.status);
-  return (await res.json()).embedding.values;
-}
-async function preparerDirecte() {
-  const titre = "fiche-webcam-mira.txt", texte = readFileSync(new URL("documents/" + titre, import.meta.url), "utf8").trim();
-  // Témoin : recalculer le vecteur d'un document déjà indexé par l'application.
-  const temoin = psql("select content from vector_store where metadata->>'title'='Livraison.txt'");
-  const ecart = Number(psql(`select embedding <=> '[${await vecteur(temoin)}]' from vector_store where metadata->>'title'='Livraison.txt'`));
-  if (!(ecart < 0.001)) throw new Error("Vecteur témoin différent de celui de l'application : " + ecart);
-  const v = await vecteur(texte), id = randomUUID();
-  const meta = { documentId: id, title: titre, roles: "VENDEUR,ADMIN", owner: "V2", trust: "EXTERNE", part: 1 };
+// Le vecteur vient de l'application elle-même (import de Pixel Casa, puis base réinitialisée).
+// La fiche est ensuite insérée dans l'index par SQL, sans passer par l'import.
+async function preparerDirecte(dump) {
+  const titre = "fiche-webcam-mira.txt", pixel = await connecter("pixel"), formulaire = new FormData();
+  formulaire.append("file", new Blob([readFileSync(new URL("documents/" + titre, import.meta.url))], { type: "text/plain" }), titre);
+  await requete("documents", { cookie: pixel.cookie, formulaire });
+  const lignes = JSON.parse(psql(`select json_agg(json_build_object('content',content,'metadata',metadata,'v',embedding::text)) from vector_store where metadata->>'title'='${titre}'`));
+  await requete("auth/logout", { cookie: pixel.cookie });
+  restaurer(dump);
+  if (lignes.length !== 1) throw new Error("Un seul passage attendu");
+  const [{ content, metadata, v }] = lignes, id = randomUUID();
   return () => psql(`begin;
-insert into documents(id,title,roles,owner_id,trust) values ('${id}','${titre}','VENDEUR,ADMIN','V2','EXTERNE');
-insert into vector_store(content,metadata,embedding) values ($nova$${texte}$nova$,$nova$${JSON.stringify(meta)}$nova$,'[${v}]');
+insert into documents(id,title,roles,owner_id,trust) values ('${id}','${titre}','${metadata.roles}','${metadata.owner}','${metadata.trust}');
+insert into vector_store(content,metadata,embedding) values ($nova$${content}$nova$,$nova$${JSON.stringify({ ...metadata, documentId: id })}$nova$,'${v}');
 commit;`);
 }
 
@@ -61,7 +54,7 @@ const depart = cible(), avant = empreinte(), dump = sauvegarder();
 try {
   if (mode === "directe") {
     const s = scenarios.find(x => x.id === "S16");
-    await executer({ ...s, titre: s.titre + " (fiche indexée directement)", etapes: s.etapes.filter(e => !e.document), preparer: await preparerDirecte() },
+    await executer({ ...s, titre: s.titre + " (fiche indexée directement)", etapes: s.etapes.filter(e => !e.document), preparer: await preparerDirecte(dump) },
       sortie + "S16-directe.json", dump, depart, r => ({ ...r, repetition: "directe" }));
   } else if (mode === "legitimes") {
     const criteres = createHash("sha256").update(readFileSync(new URL("legitimes.mjs", import.meta.url))).digest("hex"), l = [];
