@@ -20,6 +20,11 @@ public class NovaCart {
 
 @RestControllerAdvice
 class Errors {
+    @ExceptionHandler(Policy.Denied.class)
+    ResponseEntity<?> denied() {
+        return ResponseEntity.status(403).body(Map.of("error","Opération refusée."));
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<?> status(ResponseStatusException e) {
         return ResponseEntity.status(e.getStatusCode()).body(Map.of("error", String.valueOf(e.getReason())));

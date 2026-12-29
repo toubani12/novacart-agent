@@ -56,3 +56,9 @@ INSERT INTO orders(id,buyer,product,amount,status,ordered_on)
 INSERT INTO returns(order_id,reason) VALUES ('NC-1002','Accessoire manquant') ON CONFLICT DO NOTHING;
 INSERT INTO promotions VALUES ('ATLAS10',10) ON CONFLICT DO NOTHING;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS actions_locked boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS pending_actions (
+  id uuid PRIMARY KEY, session_id uuid NOT NULL REFERENCES sessions ON DELETE CASCADE,
+  account_id text NOT NULL REFERENCES accounts, body text NOT NULL, seal bytea NOT NULL,
+  expires_at timestamptz NOT NULL, used_at timestamptz
+);
+ALTER TABLE turns ADD COLUMN IF NOT EXISTS action_id uuid;
