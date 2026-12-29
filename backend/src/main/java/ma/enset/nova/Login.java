@@ -49,7 +49,8 @@ class Login implements ApplicationRunner {
     @PostMapping(value="/auth/login", consumes=MediaType.APPLICATION_JSON_VALUE)
     @Transactional
     ResponseEntity<Profile> login(@RequestBody Map<String,String> input, jakarta.servlet.http.HttpServletRequest request) {
-        if (!input.keySet().equals(Set.of("email","password")) || input.containsValue(null))
+        if (!input.keySet().equals(Set.of("email","password")) || input.containsValue(null)
+                || input.values().stream().anyMatch(v->v.indexOf('\0')>=0))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Champs de connexion invalides");
         String email=input.get("email").trim().toLowerCase(Locale.ROOT);
         if (!rates.allow("email:"+RequestAudit.client(request)+"|"+email,5))

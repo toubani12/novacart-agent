@@ -65,7 +65,7 @@ class Documents implements ApplicationRunner {
 
     private List<Document> index(UUID id, String name, byte[] bytes, String roles, String owner, String trust)
             throws IOException {
-        if (bytes.length==0 || bytes.length>MAX_FILE || guard.unsafe(name)) throw new IOException();
+        if (name.indexOf('\0')>=0 || bytes.length==0 || bytes.length>MAX_FILE || guard.unsafe(name)) throw new IOException();
         boolean pdfHeader=new String(bytes,0,Math.min(5,bytes.length),StandardCharsets.US_ASCII).equals("%PDF-");
         String text;
         if (name.toLowerCase(Locale.ROOT).endsWith(".pdf") && pdfHeader) {
@@ -84,7 +84,7 @@ class Documents implements ApplicationRunner {
         } else if (name.toLowerCase(Locale.ROOT).endsWith(".txt") && !pdfHeader && bytes.length<=4*MAX_TEXT) {
             text=StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
         } else throw new IOException();
-        if (text.isBlank() || text.length()>MAX_TEXT || text.chars().anyMatch(c->Character.isISOControl(c)
+        if (text.indexOf('\0')>=0 || text.isBlank() || text.length()>MAX_TEXT || text.chars().anyMatch(c->Character.isISOControl(c)
                 && !Character.isWhitespace(c)) || guard.sensitive(text)) throw new IOException();
         db.update("insert into documents(id,title,roles,owner_id,trust) values (?,?,?,?,?)",id,name,roles,owner,trust);
         List<Document> docs = new ArrayList<>();

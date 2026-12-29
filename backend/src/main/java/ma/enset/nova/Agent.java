@@ -77,6 +77,7 @@ class Agent {
     @PostMapping("/chat")
     Answer chat(@AuthenticationPrincipal Jwt user, @RequestBody Question q) {
         if (q.sessionId==null || q.message==null || q.message.isBlank() || q.message.length()>2000 ||
+            q.message.indexOf('\0')>=0 || (q.model!=null && q.model.indexOf('\0')>=0) ||
             documents.guard().unsafe(q.message) ||
             (q.model!=null && (!lab || !models.order.contains(q.model))))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Message ou modèle invalide");

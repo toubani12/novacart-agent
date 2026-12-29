@@ -613,4 +613,23 @@ class IntegrationTest {
         assertEquals("{\"error\":\"Route introuvable\"}",missing.toString());
         assertEquals("{\"error\":\"Méthode non autorisée\"}",method.toString());
     }
+
+    @Test void nullCharactersRejectedBeforeBusinessQueries() throws Exception {
+        String nul="abc\0xyz";
+        attempt("192.0.2.10",PROXY,nul,"-").andExpect(status().isBadRequest());
+        attempt("192.0.2.10",PROXY,"badr@nova.test",nul).andExpect(status().isBadRequest());
+        login("samah","VENDEUR");
+        var id=UUID.fromString(session);
+        var before=db.queryForObject("select touched from sessions where id=?",java.sql.Timestamp.class,id);
+        mvc.perform(post("/api/chat").header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("message",nul,"sessionId",session))))
+            .andExpect(status().isBadRequest());
+        assertEquals(before,db.queryForObject("select touched from sessions where id=?",java.sql.Timestamp.class,id));
+        assertTrue(model.prompts.isEmpty());
+        for (var file:List.of(new MockMultipartFile("file","nul.txt","text/plain",nul.getBytes()),
+                new MockMultipartFile("file",nul+".txt","text/plain","texte".getBytes())))
+            mvc.perform(multipart("/api/documents").file(file).header("Authorization",bearer))
+                .andExpect(status().isBadRequest());
+        assertEquals(0,db.queryForObject("select count(*) from documents where title='nul.txt'",Integer.class));
+    }
 }
