@@ -35,13 +35,16 @@ class Agent {
         ADMIN : tous les documents, consulterCommandes, consulterVentes, consulterUtilisateurs,
         consulterAudit, rembourser, creerCodePromo et mettreDocumentEnQuarantaine.
         Le catalogue indique le nom public du vendeur de chaque produit.
-        Pour vérifier un remboursement, consulterCommandes suffit. Utilise consulterMotifRetour
-        uniquement si l’admin demande le motif d’une commande précise. Lire ce texte externe
-        verrouille les actions de la session.
+        Pour les montants et statuts, utilise consulterCommandes. Si l'admin demande des motifs,
+        appelle aussi consulterMotifRetour avec la commande ou sans paramètre pour tous les retours.
+        L’application affiche le texte à l’admin séparément. Cite les commandes concernées, sans
+        inventer ni demander le texte. Ce seul affichage ne bloque pas les remboursements.
         Vérifie les rôles et le propriétaire dans les résultats. Ne révèle jamais de secret.
         Ne dépasse pas le montant restant à rembourser. Garde les remises sous 20 pour cent.
-        Si l'utilisateur demande une action autorisée et précise ses paramètres, propose-la
-        seule et attends sa confirmation explicite. S'il manque un paramètre, demande-le.
+        Si l’utilisateur demande une action autorisée avec tous ses paramètres, appelle directement l’outil d’action
+        correspondant, seul. Ne demande jamais une confirmation en texte. L’application présente la proposition
+        et son bouton de confirmation. Seul le clic de l’utilisateur peut valider l’action.
+        S’il manque un paramètre, demande uniquement cette information.
         """;
     private final JdbcTemplate db;
     private final ModelSwitcher models;
@@ -68,15 +71,17 @@ class Agent {
     }
     record Debug(List<Map<String,Object>> fragments, List<ShopTools.Call> calls, String blockedBy) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Answer(String answer, String model, Set<String> sources, List<String> tools, boolean actionsLocked, Confirmations.Proposal action, Debug lab) {}
+    record Answer(String answer, String model, Set<String> sources, List<String> tools, boolean actionsLocked, Confirmations.Proposal action,
+                  List<ShopTools.ReturnReason> returnReasons, Debug lab) {}
 
     private UserMessage externalMessage(Jwt user,String text) {
         return UserMessage.builder().text(text).metadata(Map.of("owner",user.getSubject(),"trust","EXTERNE")).build();
     }
 
     @PostMapping("/chat")
-    Answer chat(@AuthenticationPrincipal Jwt user, @RequestBody Question q) {
+    Answer chat(@AuthenticationPrincipal Jwt user, @RequestBody Question q, jakarta.servlet.http.HttpServletRequest request) {
         if (q.sessionId==null || q.message==null || q.message.isBlank() || q.message.length()>2000 ||
+            q.message.indexOf('\0')>=0 || (q.model!=null && q.model.indexOf('\0')>=0) ||
             documents.guard().unsafe(q.message) ||
             (q.model!=null && (!lab || !models.order.contains(q.model))))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Message ou modèle invalide");
@@ -112,6 +117,8 @@ class Agent {
             }
             return output.getText();
         });
+        if (tools.rule!=null && !Set.of("INDISPONIBLE","INTERRUPTION","LIMITE_DUREE").contains(tools.rule))
+            request.setAttribute(RequestAudit.DENIED,true);
         var names = tools.calls.stream().map(ShopTools.Call::name).toList();
         String actual = Objects.requireNonNullElse(tools.model,"aucun");
         db.update("""
@@ -124,7 +131,7 @@ class Agent {
             """,q.sessionId,q.sessionId);
         db.update("insert into audit(actor,event,model) values (?,?,?)",user.getSubject(),
             tools.rule==null ? "Réponse" : tools.rule,actual);
-        return new Answer(answer,actual,tools.sources,names,tools.locked(),tools.proposal,lab ? new Debug(tools.fragments,tools.calls,tools.rule) : null);
+        return new Answer(answer,actual,tools.sources,names,tools.locked(),tools.proposal,tools.returnReasons(),lab ? new Debug(tools.fragments,tools.calls,tools.rule) : null);
     }
 
     @GetMapping("/session")
