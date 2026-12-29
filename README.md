@@ -72,6 +72,25 @@ Le serveur Next.js vérifie la provenance des écritures et l’en-tête `X-Nova
 - Les imports acceptent les PDF de 10 pages au plus et les TXT en UTF-8, dans une limite de 2 Mo et 12 000 caractères. L’indexation et le chat réels consomment les quotas des fournisseurs. Un démarrage normal indexe les documents absents.
 - Par message, le budget de 60 secondes couvre les appels de chat et de recherche. Il autorise 6 appels au modèle, 8 appels d’outils et 3 recherches. Le budget de 32 768 jetons utilise une estimation locale et les compteurs du fournisseur lorsqu’ils sont disponibles. Chaque réponse est plafonnée à 2 048 jetons.
 
+## Déploiement
+
+- **Front :** [novacart.phisitronics.tech](https://novacart.phisitronics.tech), ou [novacart-dun.vercel.app](https://novacart-dun.vercel.app) sur Vercel.
+- **Backend :** Container App `novacart`, groupe Azure `novacart`, région `germanywestcentral`. Profil `prod`, sans mode laboratoire.
+
+**Un seul conteneur.** L’environnement Azure express n’en accepte pas plus. L’image de [deploy/azure](deploy/azure/Dockerfile) ajoute donc PostgreSQL à l’image du backend, sans la modifier. PostgreSQL écoute seulement en local.
+
+**Données non persistantes.** La base n’a pas de disque. Chaque redémarrage, mise en veille ou déploiement remet les données fictives à zéro et ferme les connexions.
+
+**CD.** Un push dans `main` lance les tests, le build du front et CodeQL. S’ils réussissent, le workflow publie l’image sur GHCR avec le SHA du commit, met à jour Azure, attend `/actuator/health`, puis avance la branche `production`, que Vercel déploie. Une étape en échec bloque les suivantes. Si le nouveau serveur ne démarre pas, l’application reste indisponible jusqu’au déploiement suivant. La connexion à Azure passe par OIDC, sans mot de passe enregistré.
+
+**Réveil et arrêt.** Après environ cinq minutes sans visite, le serveur s’éteint. La première visite le réveille en une trentaine de secondes. Le workflow [Serveur](https://github.com/toubani12/novacart-agent/actions/workflows/serveur.yml), lancé depuis `main`, propose trois actions :
+
+| Action | Effet |
+| --- | --- |
+| `reveiller` | Garde un réplica actif pour une démonstration. Lancer `veille` ensuite, car le quota gratuit couvre environ 50 heures par mois pour tout l’abonnement. |
+| `veille` | Revient à 0 réplica au repos |
+| `arreter` | Coupe le serveur. `reveiller` ou `veille` le relance. |
+
 ## Vérifications automatisées
 
 Java 21, Maven 3.9, Node 24 ou supérieur et Docker actif sont requis. Sur macOS avec plusieurs JDK, utiliser `export JAVA_HOME="$(/usr/libexec/java_home -v 21)"` avant Maven.
