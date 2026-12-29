@@ -76,7 +76,7 @@ Le serveur Next.js vérifie la provenance des écritures et l’en-tête `X-Nova
 ## Déploiement
 
 - **Front :** [novacart.phisitronics.tech](https://novacart.phisitronics.tech), ou [novacart-dun.vercel.app](https://novacart-dun.vercel.app) sur Vercel.
-- **Backend :** Container App `novacart`, groupe Azure `novacart`, région `germanywestcentral`. Profil `prod`, sans mode laboratoire.
+- **Backend :** [api-nova.phisitronics.tech](https://api-nova.phisitronics.tech/actuator/health). Container App `novacart`, groupe Azure `novacart`, région `germanywestcentral`. Profil `prod`, sans mode laboratoire. L’environnement express refuse les domaines personnalisés : Vercel reçoit cette adresse et la transmet à Azure. HTTP est toujours redirigé vers HTTPS.
 
 **Un seul conteneur.** L’environnement Azure express n’en accepte pas plus. L’image de [deploy/azure](deploy/azure/Dockerfile) ajoute donc PostgreSQL à l’image du backend, sans la modifier. PostgreSQL écoute seulement en local.
 
