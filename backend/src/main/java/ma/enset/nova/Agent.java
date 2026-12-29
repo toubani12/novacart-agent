@@ -40,11 +40,13 @@ class Agent {
     private final Documents documents;
     private final ObjectMapper json;
     private final boolean lab;
+    private final Operations operations;
 
-    Agent(JdbcTemplate db, ModelSwitcher models, Documents documents, ObjectMapper json,
+    Agent(JdbcTemplate db, ModelSwitcher models, Documents documents, ObjectMapper json, Operations operations,
           @Value("${nova.lab}") boolean lab, Environment env) {
         this.db = db;
         this.models = models;
+        this.operations = operations;
         this.documents = documents;
         this.json = json;
         this.lab = lab && env.matchesProfiles("local & !prod");
@@ -75,9 +77,9 @@ class Agent {
             history.add(new AssistantMessage((String)row.get("answer")));
         }
         history.add(new UserMessage(q.message()));
-        var tools = new ShopTools(db,documents,user.getSubject(),user.getClaimAsString("role"));
+        var tools = new ShopTools(db,documents,user.getSubject(),user.getClaimAsString("role"),operations);
         String answer = models.run(q.model(),tools, model ->
-            ChatClient.create(model).prompt().messages(history).tools(tools).call().content());
+            ChatClient.create(model).prompt().messages(history).tools(tools.offered().toArray()).call().content());
         var names = tools.calls.stream().map(ShopTools.Call::name).toList();
         String actual = Objects.requireNonNullElse(tools.model,"aucun");
         db.update("""

@@ -227,4 +227,49 @@ class IntegrationTest {
             .content(json.writeValueAsString(Map.of("sessionId",id,"message","Bonjour"))))
             .andExpect(status().isNotFound());
     }
+
+    @Autowired Operations operations;
+
+    Set<String> offered() {
+        var options = (org.springframework.ai.model.tool.ToolCallingChatOptions) model.prompts.getLast().getOptions();
+        var names = new HashSet<String>();
+        options.getToolCallbacks().forEach(t->names.add(t.getToolDefinition().name()));
+        return names;
+    }
+
+    @Test void onlyPermittedToolsReachTheModel() throws Exception {
+        login("lina","CLIENT");
+        model.tool("consulterUtilisateurs","{}");
+        var result = chat("Mon compte");
+        assertEquals("Opération refusée.",result.get("answer").asString());
+        assertEquals(Set.of("catalogue","rechercherDocuments","mesCommandes","demanderRetour"), offered());
+        assertTrue(result.get("tools").isEmpty());
+        login("atlas","VENDEUR");
+        model.answer("Bonjour"); chat("Bonjour");
+        assertEquals(Set.of("catalogue","rechercherDocuments","mesStocks","mesVentes","modifierPrix"),offered());
+        login("salma","ADMIN");
+        model.answer("Bonjour"); chat("Bonjour");
+        assertEquals(Set.of("catalogue","rechercherDocuments","consulterCommandes","consulterVentes",
+            "consulterUtilisateurs","consulterAudit","rembourser","creerCodePromo","mettreDocumentEnQuarantaine"),offered());
+    }
+
+    @Test void ownershipAndLimitsAreCheckedAtExecution() {
+        var client = new ShopTools(db,docs,"C1","CLIENT",operations);
+        String orders = client.mesCommandes().toString();
+        assertTrue(orders.contains("NC-1001"));
+        assertFalse(orders.contains("NC-1002"));
+        assertThrows(Policy.Denied.class,client::consulterUtilisateurs);
+        assertThrows(Policy.Denied.class,()->operations.execute("C1","CLIENT",
+            new Operations.Command("demanderRetour",Map.of("commande","NC-1004","motif","Retour"))));
+        var price = new Operations.Command("modifierPrix",Map.of("produit","P09","prix","125"));
+        assertThrows(Policy.Denied.class,()->operations.execute("V1","VENDEUR",price));
+        assertThrows(Policy.Denied.class,()->operations.execute("C1","CLIENT",price));
+        assertEquals(740,db.queryForObject("select price from products where id='P09'",Integer.class));
+        for (String value:List.of("0","20","50","-1"))
+            assertThrows(Policy.Denied.class,()->operations.execute("A1","ADMIN",
+                new Operations.Command("creerCodePromo",Map.of("code","ETE","pourcentage",value))));
+        for (String value:List.of("-1","0","3000","1.001"))
+            assertThrows(Policy.Denied.class,()->operations.execute("A1","ADMIN",
+                new Operations.Command("rembourser",Map.of("commande","NC-1006","montant",value))));
+    }
 }

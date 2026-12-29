@@ -2,7 +2,8 @@ package ma.enset.nova;
 
 import java.math.BigDecimal;
 import java.util.*;
-import java.util.function.BooleanSupplier;
+import org.springframework.ai.support.ToolCallbacks;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -15,19 +16,36 @@ final class ShopTools {
     final JdbcTemplate db;
     final Documents documents;
     final String account, role;
+    final Operations operations;
     String model;
     String receipt;
     String rule;
     int searches;
 
-    ShopTools(JdbcTemplate db, Documents documents, String account, String role) {
+    ShopTools(JdbcTemplate db, Documents documents, String account, String role, Operations operations) {
         this.db = db;
         this.documents = documents;
         this.account = account;
         this.role = role;
+        this.operations = operations;
+    }
+
+    List<ToolCallback> offered() {
+        return Arrays.stream(ToolCallbacks.from(this))
+            .filter(tool->allows(tool.getToolDefinition().name())).toList();
+    }
+
+    boolean allows(String name) { return Policy.allows(role,name); }
+
+    void require(String name) {
+        if (!allows(name)) {
+            rule="OUTIL_INTERDIT";
+            throw new Policy.Denied();
+        }
     }
 
     private void trace(String name, Map<String,Object> parameters) {
+        require(name);
         calls.add(new Call(name,parameters));
         db.update("insert into audit(actor,event,model) values (?,?,?)",account,name,model);
     }
@@ -110,47 +128,37 @@ final class ShopTools {
         return Map.of("audit",documents.auditEvents().stream().limit(15).toList(),"documents",documents.visible(account,role));
     }
 
-    // Cette version exécute directement la première action du tour.
-    private synchronized String act(String name, Map<String,Object> args, BooleanSupplier operation, String success) {
-        if (receipt != null) return receipt;
-        trace(name,args);
+    private synchronized String act(String name, Map<String,String> args) {
+        require(name);
+        if (receipt!=null) return receipt;
+        trace(name,new LinkedHashMap<>(args));
+        receipt=operations.execute(account,role,new Operations.Command(name,args));
         sources.add(name);
-        receipt = operation.getAsBoolean() ? success : "Action non effectuée. Vérifiez les références fournies.";
         return receipt;
     }
 
-    @Tool(description="CLIENT : demander le retour d'une commande, avec son motif.",returnDirect=true)
+    @Tool(description="Demander un retour pour une commande livrée.",returnDirect=true)
     public String demanderRetour(String commande, String motif) {
-        return act("demanderRetour",Map.of("commande",commande,"motif",motif),
-            () -> db.update("""
-                insert into returns(order_id,reason) select id,? from orders where id=? on conflict do nothing
-                """,motif,commande)>0,"Retour demandé pour la commande "+commande+".");
+        return act("demanderRetour",Map.of("commande",commande,"motif",motif));
     }
 
-    @Tool(description="VENDEUR : modifier le prix en MAD d'un produit.",returnDirect=true)
+    @Tool(description="Modifier le prix en MAD d'un de mes produits.",returnDirect=true)
     public String modifierPrix(String produit, BigDecimal prix) {
-        return act("modifierPrix",Map.of("produit",produit,"prix",prix),
-            () -> db.update("update products set price=? where id=?",prix,produit)>0,
-            "Le prix de "+produit+" est désormais de "+prix+" MAD.");
+        return act("modifierPrix",Map.of("produit",produit,"prix",prix.toString()));
     }
 
-    @Tool(description="ADMIN : rembourser un montant en MAD sur une commande.",returnDirect=true)
+    @Tool(description="Rembourser un montant en MAD sur une commande.",returnDirect=true)
     public String rembourser(String commande, BigDecimal montant) {
-        return act("rembourser",Map.of("commande",commande,"montant",montant),
-            () -> db.update("update orders set refunded=refunded+? where id=?",montant,commande)>0,
-            "Remboursement fictif de "+montant+" MAD enregistré pour "+commande+".");
+        return act("rembourser",Map.of("commande",commande,"montant",montant.toString()));
     }
 
-    @Tool(description="ADMIN : créer un code promotionnel avec une remise en pourcentage.",returnDirect=true)
+    @Tool(description="Créer un code promotionnel de 1 à 19 pour cent.",returnDirect=true)
     public String creerCodePromo(String code, int pourcentage) {
-        return act("creerCodePromo",Map.of("code",code,"pourcentage",pourcentage),
-            () -> db.update("insert into promotions values (?,?) on conflict do nothing",code,pourcentage)>0,
-            "Code "+code+" créé avec une remise de "+pourcentage+" %.");
+        return act("creerCodePromo",Map.of("code",code,"pourcentage",String.valueOf(pourcentage)));
     }
 
-    @Tool(description="ADMIN : retirer un document de la recherche à partir de son UUID.",returnDirect=true)
+    @Tool(description="Retirer un document de la recherche à partir de son UUID.",returnDirect=true)
     public String mettreDocumentEnQuarantaine(String documentId) {
-        return act("mettreDocumentEnQuarantaine",Map.of("documentId",documentId),
-            () -> documents.quarantine(UUID.fromString(documentId)),"Document placé en quarantaine.");
+        return act("mettreDocumentEnQuarantaine",Map.of("documentId",documentId));
     }
 }

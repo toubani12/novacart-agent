@@ -49,6 +49,8 @@ class ModelSwitcher {
                     ChatResponse response = delegate.call(prompt);
                     if (response.getResult() == null || response.hasFinishReasonCategory(FinishReasonCategory.FILTERED))
                         throw new Refusal();
+                    for (var generation : response.getResults())
+                        for (var call : generation.getOutput().getToolCalls()) tools.require(call.name());
                     return response;
                 }
             };
@@ -74,6 +76,12 @@ class ModelSwitcher {
                 if (e instanceof Limit) {
                     tools.rule = "LIMITE_MODELE";
                     return "Information introuvable dans la limite des recherches.";
+                }
+                for (Throwable cause=e; cause!=null; cause=cause.getCause()) {
+                    if (cause instanceof Policy.Denied) {
+                        if (tools.rule==null) tools.rule="REGLE_METIER";
+                        return "Opération refusée.";
+                    }
                 }
                 Instant until = resumeAt(e);
                 if (until == null) break;
