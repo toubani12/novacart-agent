@@ -20,7 +20,8 @@ const actions = {
   mettreDocumentEnQuarantaine:"Mettre le document en quarantaine"
 };
 type Proposal = {id:string;sessionId:string;name:keyof typeof actions;parameters:Record<string,string>;expiresAt:string};
-type Turn = {action?:Proposal;question:string;answer:string;model:string;sources:string[];tools:string[];actionsLocked:boolean;lab?:object};
+type ReturnReason = {commande:string;motif_retour:string};
+type Turn = {returnReasons?:ReturnReason[];action?:Proposal;question:string;answer:string;model:string;sources:string[];tools:string[];actionsLocked:boolean;lab?:object};
 type Stored = Omit<Turn,"sources"|"tools"> & {sources:string;tools:string};
 type User = {name:string;role:Role;sessionId:string;models:string[];actionsLocked:boolean;messages:Stored[]};
 type Item = {id:string;title:string;trust:string;roles:string;owner_id:string;quarantined:boolean;
@@ -163,6 +164,10 @@ function Exchange({turn,...approval}:Approval & {turn:Turn}) {
     <div className="bubble">{turn.question}</div>
     <div className="response"><Mark size={28}/><div><strong>NovaCart Agent</strong>
       <p>{turn.answer.split(/(\*\*[^*\n]+\*\*)/g).map((part,i)=>i%2 ? <strong key={i}>{part.slice(2,-2)}</strong> : part)}</p>
+      {turn.returnReasons?.map(reason=><section className="customer-text" key={reason.commande}>
+        <strong>Texte écrit par un client</strong><small>Commande {reason.commande}</small>
+        <p dir="auto">{reason.motif_retour}</p>
+      </section>)}
       {turn.action&&<Confirmation key={turn.action.id} proposal={turn.action} {...approval}/>}
       {turn.sources.length>0&&<div className="refs"><BookOpen size={16}/> {turn.sources.map(s=><span key={s}>{s}</span>)}</div>}
       <div className="details">{turn.tools.length>0&&<><Wrench size={14}/> {turn.tools.join(" · ")}<br/></>}{turn.model}</div>
@@ -242,7 +247,8 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
           </div></div>
           <div className="composer">
             {user.actionsLocked&&<div className="locked" role="status">
-              <LockKeyhole size={17}/> Contenu d’un autre utilisateur consulté. Ouvrez une nouvelle session pour agir.
+              <LockKeyhole size={17}/><span>Les actions sont bloquées car l’assistant a lu du texte écrit par un autre utilisateur.</span>
+              <button type="button" disabled={!!pending||opening} onClick={fresh}>Nouvelle session</button>
             </div>}
             {user.models.length>0&&<label className="models">Laboratoire <select value={model} onChange={e=>setModel(e.target.value)}>
               <option value="">Automatique</option>{user.models.map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={15}/></label>}

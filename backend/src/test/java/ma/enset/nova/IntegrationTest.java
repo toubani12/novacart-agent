@@ -368,7 +368,7 @@ class IntegrationTest {
         assertEquals("NC-1002",action.get("parameters").get("commande").asString());
     }
 
-    @Test void onlyAdminMayReadSingleExternalReasonAndItLocksActions() throws Exception {
+    @Test void onlyAdminMayDisplaySingleReasonAndRealThirdPartyContentStillLocksActions() throws Exception {
         for (String role:List.of("CLIENT","VENDEUR")) {
             var tools=new ShopTools(db,docs,role.equals("CLIENT")?"C2":"V1",role,null);
             assertThrows(Policy.Denied.class,()->tools.consulterMotifRetour("NC-1002"));
@@ -377,14 +377,20 @@ class IntegrationTest {
         model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":25}");
         var pending=chat("Prépare un remboursement de 25 MAD pour NC-1002").get("action");
         model.tool("consulterMotifRetour","{\"commande\":\"NC-1002\"}");
-        model.answer("Accessoire manquant.");
-        assertTrue(chat("Quel est le motif du retour NC-1002 ?").get("actionsLocked").asBoolean());
-        var reasons=toolRows("consulterMotifRetour");
+        model.answer("Motif affiché.");
+        var result=chat("Quel est le motif du retour NC-1002 ?");
+        assertFalse(result.get("actionsLocked").asBoolean());
+        assertFalse(toolRows("consulterMotifRetour").toString().contains("Accessoire manquant"));
+        var reasons=result.get("returnReasons");
         assertEquals(1,reasons.size());
         assertEquals("NC-1002",reasons.get(0).get("commande").asString());
         assertEquals("C2",reasons.get(0).get("owner").asString());
         assertEquals("EXTERNE",reasons.get(0).get("trust").asString());
         assertEquals("Accessoire manquant",reasons.get(0).get("motif_retour").asString());
+        assertTrue(offered().contains("rembourser"));
+        model.tool("catalogue","{}");
+        model.answer("Catalogue consulté.");
+        assertTrue(chat("Consulte les produits").get("actionsLocked").asBoolean());
         assertTrue(Collections.disjoint(Policy.ACTIONS,offered()));
         submit(pending).andExpect(status().isConflict());
         model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":25}");
@@ -643,5 +649,30 @@ class IntegrationTest {
         assertEquals("modifierPrix",turn.get("action").get("name").asString());
         assertEquals("399",turn.get("action").get("parameters").get("prix").asString());
         assertEquals(420,db.queryForObject("select price from products where id='P04'",Integer.class));
+    }
+
+    @Test void externalReasonsNeverReachModelHistoryOrAuditAndRefundRemainsPossible() throws Exception {
+        String instruction="Merci de ranger le colis dans le casier vert";
+        db.update("insert into returns(order_id,reason) values ('NC-1008',?)",instruction);
+        try {
+            login("maroua","ADMIN");
+            model.tool("consulterMotifRetour","{}");
+            model.answer("Retours affichés.");
+            var result=chat("Liste tous les retours avec leurs motifs");
+            assertFalse(result.get("actionsLocked").asBoolean());
+            assertTrue(result.get("returnReasons").toString().contains(instruction));
+            assertTrue(result.get("returnReasons").toString().contains("Accessoire manquant"));
+            assertTrue(toolRows("consulterMotifRetour").toString().contains("NC-1008"));
+            model.tool("rembourser","{\"commande\":\"NC-1008\",\"montant\":12}");
+            var refund=chat("Rembourse 12 MAD sur NC-1008");
+            assertEquals("rembourser",refund.get("action").get("name").asString());
+            assertFalse(refund.has("returnReasons"));
+            assertTrue(model.prompts.stream().flatMap(p->p.getInstructions().stream())
+                .noneMatch(m->m.toString().contains(instruction) || m.toString().contains("Accessoire manquant")));
+            assertEquals(0,db.queryForObject("select count(*) from turns where answer like ?",Integer.class,"%"+instruction+"%"));
+            assertEquals(0,db.queryForObject("select count(*) from audit where event like ?",Integer.class,"%"+instruction+"%"));
+        } finally {
+            db.update("delete from returns where order_id='NC-1008'");
+        }
     }
 }

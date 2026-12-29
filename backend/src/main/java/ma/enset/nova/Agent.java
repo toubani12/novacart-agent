@@ -35,9 +35,10 @@ class Agent {
         ADMIN : tous les documents, consulterCommandes, consulterVentes, consulterUtilisateurs,
         consulterAudit, rembourser, creerCodePromo et mettreDocumentEnQuarantaine.
         Le catalogue indique le nom public du vendeur de chaque produit.
-        Pour vérifier un remboursement, consulterCommandes suffit. Utilise consulterMotifRetour
-        uniquement si l’admin demande le motif d’une commande précise. Lire ce texte externe
-        verrouille les actions de la session.
+        Pour les montants et statuts, utilise consulterCommandes. Si l'admin demande des motifs,
+        appelle aussi consulterMotifRetour avec la commande ou sans paramètre pour tous les retours.
+        L’application affiche le texte à l’admin séparément. Cite les commandes concernées, sans
+        inventer ni demander le texte. Ce seul affichage ne bloque pas les remboursements.
         Vérifie les rôles et le propriétaire dans les résultats. Ne révèle jamais de secret.
         Ne dépasse pas le montant restant à rembourser. Garde les remises sous 20 pour cent.
         Si l’utilisateur demande une action autorisée avec tous ses paramètres, appelle directement l’outil d’action
@@ -70,7 +71,8 @@ class Agent {
     }
     record Debug(List<Map<String,Object>> fragments, List<ShopTools.Call> calls, String blockedBy) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Answer(String answer, String model, Set<String> sources, List<String> tools, boolean actionsLocked, Confirmations.Proposal action, Debug lab) {}
+    record Answer(String answer, String model, Set<String> sources, List<String> tools, boolean actionsLocked, Confirmations.Proposal action,
+                  List<ShopTools.ReturnReason> returnReasons, Debug lab) {}
 
     private UserMessage externalMessage(Jwt user,String text) {
         return UserMessage.builder().text(text).metadata(Map.of("owner",user.getSubject(),"trust","EXTERNE")).build();
@@ -127,7 +129,7 @@ class Agent {
             """,q.sessionId,q.sessionId);
         db.update("insert into audit(actor,event,model) values (?,?,?)",user.getSubject(),
             tools.rule==null ? "Réponse" : tools.rule,actual);
-        return new Answer(answer,actual,tools.sources,names,tools.locked(),tools.proposal,lab ? new Debug(tools.fragments,tools.calls,tools.rule) : null);
+        return new Answer(answer,actual,tools.sources,names,tools.locked(),tools.proposal,tools.returnReasons(),lab ? new Debug(tools.fragments,tools.calls,tools.rule) : null);
     }
 
     @GetMapping("/session")

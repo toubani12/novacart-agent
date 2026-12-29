@@ -15,7 +15,7 @@ Les modèles de chat sont, dans l’ordre, `gemini-3.1-flash-lite`, `gemini-3.5-
 
 La recherche applique les métadonnées de rôle et de propriétaire dans pgvector. Le registre SQL confirme ensuite la visibilité du résultat et son statut. Les opérations de lecture utilisent des requêtes fixes. Le module de connexion est le seul lecteur de la table des hachages.
 
-Le catalogue associe chaque produit au nom public de son vendeur. Les adresses e-mail restent privées. Pour l’admin, `consulterCommandes` signale l’existence d’un retour avec `retour_existe`. La consultation de la liste permet de proposer un remboursement dans la même session. Seul `consulterMotifRetour(commande)` donne accès au motif côté admin. Le client conserve ses propres motifs dans `mesCommandes`.
+Le catalogue associe chaque produit au nom public de son vendeur. Les adresses e-mail restent privées. Pour l’admin, `consulterCommandes` signale l’existence d’un retour avec `retour_existe`. La consultation de la liste permet de proposer un remboursement dans la même session. L’outil admin `consulterMotifRetour` cible une commande ou liste les retours. La réponse HTTP expose les motifs dans `returnReasons` pour le seul affichage en texte brut. Ils ne sont ni injectés dans le contexte ni enregistrés dans la conversation. Le client conserve ses propres motifs dans `mesCommandes`.
 
 Un texte externe porte le propriétaire du document ou de la donnée métier. La lecture d’un texte tiers verrouille la session en base avant que le modèle en reçoive le contenu. Le serveur recalcule les outils disponibles à chaque itération. Une proposition antérieure au verrouillage ne peut plus être confirmée.
 
