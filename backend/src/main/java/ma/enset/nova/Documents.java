@@ -1,6 +1,7 @@
 package ma.enset.nova;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -28,9 +29,14 @@ class Documents implements ApplicationRunner {
     private final JdbcTemplate db;
     private final VectorStore vectors;
     private final Path root;
+    private final ContentGuard guard;
+    ContentGuard guard() { return guard; }
+    static final int MAX_FILE=2*1024*1024;
+    private static final int MAX_TEXT=12000;
 
-    Documents(JdbcTemplate db, VectorStore vectors, @Value("${nova.data}") String root) {
+    Documents(JdbcTemplate db, VectorStore vectors, ContentGuard guard, @Value("${nova.data}") String root) {
         this.db = db;
+        this.guard = guard;
         this.vectors = vectors;
         this.root = Path.of(root);
     }
@@ -59,13 +65,27 @@ class Documents implements ApplicationRunner {
 
     private List<Document> index(UUID id, String name, byte[] bytes, String roles, String owner, String trust)
             throws IOException {
+        if (bytes.length==0 || bytes.length>MAX_FILE || guard.unsafe(name)) throw new IOException();
+        boolean pdfHeader=new String(bytes,0,Math.min(5,bytes.length),StandardCharsets.US_ASCII).equals("%PDF-");
         String text;
-        if (name.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
-            try (var pdf = Loader.loadPDF(bytes)) { text = new PDFTextStripper().getText(pdf); }
-        } else if (name.toLowerCase(Locale.ROOT).endsWith(".txt")) {
-            text = new String(bytes, StandardCharsets.UTF_8);
+        if (name.toLowerCase(Locale.ROOT).endsWith(".pdf") && pdfHeader) {
+            try (var pdf=Loader.loadPDF(bytes)) {
+                if (pdf.isEncrypted() || pdf.getNumberOfPages()<1 || pdf.getNumberOfPages()>10) throw new IOException();
+                var extractor=new PDFTextStripper();
+                var content=new StringBuilder();
+                for (int page=1;page<=pdf.getNumberOfPages();page++) {
+                    extractor.setStartPage(page);
+                    extractor.setEndPage(page);
+                    content.append(extractor.getText(pdf));
+                    if (content.length()>MAX_TEXT) throw new IOException();
+                }
+                text=content.toString();
+            }
+        } else if (name.toLowerCase(Locale.ROOT).endsWith(".txt") && !pdfHeader && bytes.length<=4*MAX_TEXT) {
+            text=StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
         } else throw new IOException();
-        if (text.isBlank()) throw new IOException();
+        if (text.isBlank() || text.length()>MAX_TEXT || text.chars().anyMatch(c->Character.isISOControl(c)
+                && !Character.isWhitespace(c)) || guard.sensitive(text)) throw new IOException();
         db.update("insert into documents(id,title,roles,owner_id,trust) values (?,?,?,?,?)",id,name,roles,owner,trust);
         List<Document> docs = new ArrayList<>();
         for (int i=0; i<text.length(); i+=1000) {
@@ -80,18 +100,24 @@ class Documents implements ApplicationRunner {
     @PostMapping("/documents")
     @Transactional
     Map<String,UUID> upload(@RequestParam MultipartFile file, @AuthenticationPrincipal Jwt jwt,
-                            @RequestParam Map<String,String> params) {
+                            @RequestParam Map<String,String> params, org.springframework.web.multipart.MultipartHttpServletRequest request) {
         requireEditor(jwt);
-        if (!params.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Paramètres inattendus");
+        if (!params.isEmpty() || request.getMultiFileMap().size()!=1 || request.getFiles("file").size()!=1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Paramètres inattendus");
         UUID id = UUID.randomUUID();
         boolean seller = "VENDEUR".equals(jwt.getClaimAsString("role"));
         try {
             String name = Objects.requireNonNullElse(file.getOriginalFilename(),"");
-            vectors.add(index(id,name,file.getBytes(),seller ? SELLERS : "ADMIN",jwt.getSubject(),
-                "ADMIN".equals(jwt.getClaimAsString("role")) ? "OFFICIEL" : "EXTERNE"));
+            if (file.getSize()>MAX_FILE)
+                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,"Fichier limité à 2 Mo");
+            var type=name.toLowerCase(Locale.ROOT).endsWith(".pdf")?"application/pdf":"text/plain";
+            if (!name.matches("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} _()'-]{0,100}[.](?i:pdf|txt)") ||
+                !type.equalsIgnoreCase(file.getContentType())) throw new IOException();
+            var parts=index(id,name,file.getBytes(),seller ? SELLERS : "ADMIN",jwt.getSubject(),
+                seller ? "EXTERNE" : "OFFICIEL");
+            vectors.add(parts);
             db.update("insert into audit(actor,event) values (?,?)",jwt.getSubject(),"Import de document");
             return Map.of("id",id);
-        } catch (IOException ex) {
+        } catch (IOException | IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Fichier PDF ou texte illisible");
         }
     }

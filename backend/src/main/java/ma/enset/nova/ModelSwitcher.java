@@ -33,29 +33,36 @@ class ModelSwitcher {
         this.order = List.of(Models.LITE, Models.FLASH, name);
     }
 
-    private static class Limit extends RuntimeException {}
     private static class Refusal extends RuntimeException {}
 
     // Le compteur appartient au message, y compris lors d'une bascule.
     private static class Budget {
-        int calls;
         ChatModel wrap(ChatModel delegate, String name, ShopTools tools) {
             return new ChatModel() {
                 @Override public ChatOptions getOptions() {
                     return delegate.getOptions().mutate().model(name).build();
                 }
                 @Override public ChatResponse call(Prompt prompt) {
-                    if (calls >= 6 || tools.receipt != null) throw new Limit();
-                    calls++;
+                    if (tools.receipt != null) throw new TurnBudget.Limit("LIMITE_MODELE");
                     if (tools.locked() && prompt.getOptions() instanceof ToolCallingChatOptions options) {
                         var narrowed = options.mutate().toolCallbacks(tools.offered()).build();
                         prompt = prompt.mutate().chatOptions(narrowed).build();
                     }
-                    ChatResponse response = delegate.call(prompt);
+                    final Prompt outbound=prompt;
+                    int input=tools.budget.reserve(outbound);
+                    tools.audit("Appel modèle");
+                    ChatResponse response=tools.budget.withinTime(()->delegate.call(outbound));
                     if (response.getResult() == null || response.hasFinishReasonCategory(FinishReasonCategory.FILTERED))
                         throw new Refusal();
-                    for (var generation : response.getResults())
-                        for (var call : generation.getOutput().getToolCalls()) tools.require(call.name());
+                    tools.budget.account(response,input);
+                    for (var generation : response.getResults()) {
+                        var output=generation.getOutput();
+                        tools.verify(output.getText());
+                        for (var call : output.getToolCalls()) {
+                            tools.verifyCall(call.name(),call.arguments());
+                            if (Policy.ACTIONS.contains(call.name())) Policy.check(output.getToolCalls().size()==1);
+                        }
+                    }
                     return response;
                 }
             };
@@ -78,11 +85,11 @@ class ModelSwitcher {
                     tools.rule = "REFUS_MODELE";
                     return "Le modèle a refusé cette demande.";
                 }
-                if (e instanceof Limit) {
-                    tools.rule = "LIMITE_MODELE";
-                    return "Information introuvable dans la limite des recherches.";
-                }
                 for (Throwable cause=e; cause!=null; cause=cause.getCause()) {
+                    if (cause instanceof TurnBudget.Limit limit) {
+                        tools.rule=limit.rule;
+                        return "Information introuvable dans les limites du service.";
+                    }
                     if (cause instanceof Policy.Denied) {
                         if (tools.rule==null) tools.rule="REGLE_METIER";
                         if ("CONTENU_EXTERNE".equals(tools.rule))
@@ -93,7 +100,8 @@ class ModelSwitcher {
                 Instant until = resumeAt(e);
                 if (until == null) break;
                 pauses.merge(name,until,(a,b) -> a.isAfter(b) ? a : b);
-                if (budget.calls >= 6) break;
+                tools.audit("Mise en pause du modèle");
+                if (tools.budget.calls >= 6) break;
             }
         }
         tools.rule = "INDISPONIBLE";

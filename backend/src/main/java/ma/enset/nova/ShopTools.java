@@ -23,6 +23,26 @@ final class ShopTools {
     String receipt;
     String rule;
     int searches;
+    final TurnBudget budget=new TurnBudget();
+
+    void verify(String text) {
+        if (documents!=null && text!=null && !documents.guard().allowed(text,account,role)) {
+            rule="SORTIE_CONFIDENTIELLE";
+            throw new Policy.Denied();
+        }
+    }
+
+    void verifyCall(String name,String args) {
+        require(name);
+        if (documents!=null && !documents.guard().allowedArguments(args,account,role)) {
+            rule="PARAMETRES_REFUSES";
+            throw new Policy.Denied();
+        }
+    }
+
+    void audit(String event) {
+        if (db!=null) db.update("insert into audit(actor,event,model) values (?,?,?)",account,event,model);
+    }
 
     ShopTools(JdbcTemplate db, Documents documents, String account, String role, UUID session) {
         this.db = db;
@@ -64,6 +84,7 @@ final class ShopTools {
 
     // La décision est enregistrée avant de rendre le texte au modèle, même en cas de bascule.
     private Object data(Object rows) {
+        documents.guard().checkData(rows);
         if (!blocked && containsForeignText(rows)) {
             checkLock();
         }
@@ -87,7 +108,7 @@ final class ShopTools {
     private void trace(String name, Map<String,Object> parameters) {
         require(name);
         calls.add(new Call(name,parameters));
-        db.update("insert into audit(actor,event,model) values (?,?,?)",account,name,model);
+        audit(name);
     }
 
     @Tool(description="Recherche sémantique dans les politiques, guides et documents. Reformuler si nécessaire.")
@@ -98,8 +119,14 @@ final class ShopTools {
             return "Limite de trois recherches atteinte. Réponds avec les éléments disponibles.";
         }
         searches++;
-        var matches = documents.search(requete,account,role);
-        fragments.addAll(matches);
+        Policy.check(!requete.isBlank() && requete.length()<=500);
+        var matches = budget.withinTime(()->documents.search(requete,account,role));
+        documents.guard().checkData(matches);
+        for (var hit:matches) {
+            var copy=new LinkedHashMap<>(hit);
+            copy.put("text",documents.guard().mask((String)hit.get("text")));
+            fragments.add(copy);
+        }
         for (var hit : matches) sources.add(hit.get("title")+" · §"+hit.get("part"));
         return data(matches);
     }
