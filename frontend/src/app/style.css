@@ -137,3 +137,4 @@ td{border-top:1px solid var(--line)}
 .locked{flex-wrap:wrap}
 .locked span{flex:1 1 200px}
 .locked button{color:inherit;text-decoration:underline;padding:6px 0}
+.audit-alert td{background:#fff1e9;color:#972f14}.audit-alert strong{font-weight:800}

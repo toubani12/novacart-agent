@@ -691,4 +691,28 @@ class IntegrationTest {
             assertEquals("Opération refusée.",chat("Information").get("answer").asString());
         }
     }
+
+    int alerts() {
+        return db.queryForObject("select count(*) from audit where event='ALERTE'",Integer.class);
+    }
+
+    @Test void alertsCountRefusalsOncePerAccountAndAnonymousClient() throws Exception {
+        int start=alerts();
+        for (int i=0;i<9;i++)
+            attempt("192.0.2.45",PROXY,"absent"+i+"@nova.test","-").andExpect(status().isUnauthorized());
+        attempt("192.0.2.46",PROXY,"absent@nova.test","-").andExpect(status().isUnauthorized());
+        assertEquals(start,alerts());
+        for (int i=9;i<12;i++) attempt("192.0.2.45",PROXY,"absent"+i+"@nova.test","-")
+            .andExpect(status().isUnauthorized());
+        assertEquals(start+1,alerts());
+        login("badr","CLIENT");
+        for (int i=0;i<9;i++) mvc.perform(get("/api/audit").header("Authorization",bearer))
+            .andExpect(status().isForbidden());
+        assertEquals(start+1,alerts());
+        model.tool("consulterAudit","{}");
+        assertEquals("Opération refusée.",chat("Journal").get("answer").asString());
+        assertEquals(start+2,alerts());
+        mvc.perform(get("/api/audit").header("Authorization",bearer)).andExpect(status().isForbidden());
+        assertEquals(start+2,alerts());
+    }
 }

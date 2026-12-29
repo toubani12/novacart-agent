@@ -79,7 +79,7 @@ class Agent {
     }
 
     @PostMapping("/chat")
-    Answer chat(@AuthenticationPrincipal Jwt user, @RequestBody Question q) {
+    Answer chat(@AuthenticationPrincipal Jwt user, @RequestBody Question q, jakarta.servlet.http.HttpServletRequest request) {
         if (q.sessionId==null || q.message==null || q.message.isBlank() || q.message.length()>2000 ||
             q.message.indexOf('\0')>=0 || (q.model!=null && q.model.indexOf('\0')>=0) ||
             documents.guard().unsafe(q.message) ||
@@ -117,6 +117,8 @@ class Agent {
             }
             return output.getText();
         });
+        if (tools.rule!=null && !Set.of("INDISPONIBLE","INTERRUPTION","LIMITE_DUREE").contains(tools.rule))
+            request.setAttribute(RequestAudit.DENIED,true);
         var names = tools.calls.stream().map(ShopTools.Call::name).toList();
         String actual = Objects.requireNonNullElse(tools.model,"aucun");
         db.update("""

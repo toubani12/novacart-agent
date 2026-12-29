@@ -128,11 +128,11 @@ function Library({view}:{view:View}) {
     {items?.length===0&&<p>Aucun élément pour le moment.</p>}
     {items&&items.length>0&&<div className="table"><table><thead><tr>
       {(docs?["Document","Propriétaire","Visibilité","Statut"]:["Opération","Compte","Modèle","Date"]).map(x=><th key={x}>{x}</th>)}
-    </tr></thead><tbody>{items.map(item=><tr key={item.id}>
+    </tr></thead><tbody>{items.map(item=><tr key={item.id} className={!docs&&item.event==="ALERTE"?"audit-alert":undefined}>
       {docs?<><td><FileText size={17}/>{item.title}<small>{item.id}</small></td>
         <td>{item.owner_id}</td><td>{item.roles.replaceAll(",",", ")}</td>
         <td><span className="pill">{item.quarantined?"Quarantaine":item.trust==="OFFICIEL"?"Officiel":"Externe"}</span></td></>:
-        <><td>{item.event}</td><td>{item.actor}</td><td>{item.model||"—"}</td>
+        <><td>{item.event==="ALERTE"?<strong>ALERTE · 10 refus en 5 minutes</strong>:item.event}</td><td>{item.actor}</td><td>{item.model||"—"}</td>
           <td>{new Date(item.created_at).toLocaleString("fr-FR")}</td></>}
     </tr>)}</tbody></table></div>}
   </section>;

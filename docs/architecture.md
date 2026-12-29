@@ -29,4 +29,6 @@ Le serveur conserve six échanges par session. La session expire après 30 minut
 
 En local, Node utilise l’adresse de la socket. Sur Vercel, la route serveur lit uniquement [x-vercel-forwarded-for](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for). Les en-têtes vers Spring sont reconstruits côté serveur. La variable privée `PROXY_SECRET` doit avoir la même valeur sur les deux services, avec au moins 32 octets. Une preuve absente ou incorrecte impose l’adresse de la connexion directe.
 
+Dix refus sur cinq minutes glissantes déclenchent une ligne ALERTE dans le journal. Le compteur identifie le compte connecté ou, avant connexion, le client de confiance. Une même identité ne produit pas de doublon pendant cinq minutes. La page d’audit distingue les alertes. Les pannes du fournisseur ne comptent pas comme des refus.
+
 Le profil de test remplace les deux clients de chat et le modèle d’embeddings. Le modèle de test suit les réponses prévues par le test, y compris les appels d’outils. Les vérifications de droits et les écritures utilisent une véritable base PostgreSQL avec pgvector.

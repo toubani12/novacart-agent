@@ -20,6 +20,19 @@ class ResourceTest {
         assertTrue(rates.allow("compte 1",1));
     }
 
+    @Test void refusalsUseFiveSlidingMinutesAndDoNotDuplicateAlerts() {
+        var clock=new ModelSwitcherTest.Timer();
+        var rates=new RequestAudit.Rates(clock);
+        for (int i=0;i<9;i++) assertFalse(rates.refused("C1"));
+        clock.advance(299);
+        assertFalse(rates.refused("C2"));
+        assertTrue(rates.refused("C1"));
+        for (int i=0;i<12;i++) assertFalse(rates.refused("C1"));
+        clock.advance(301);
+        for (int i=0;i<9;i++) assertFalse(rates.refused("C1"));
+        assertTrue(rates.refused("C1"));
+    }
+
     @Test void timeoutInterruptsSlowReadAndPreventsNewCalls() {
         var budget=new TurnBudget(Duration.ofMillis(50));
         var failure=assertThrows(TurnBudget.Limit.class,()->budget.withinTime(()->{

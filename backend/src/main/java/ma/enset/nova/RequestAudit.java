@@ -21,6 +21,7 @@ final class RequestAudit extends OncePerRequestFilter {
     private final Rates rates;
     private final int loginLimit;
     private final byte[] proxySecret;
+    static final String DENIED = RequestAudit.class.getName()+".denied";
     private static final String CLIENT = RequestAudit.class.getName()+".client";
 
     RequestAudit(JdbcTemplate db,Rates rates,int loginLimit,String secret) {
@@ -50,16 +51,41 @@ final class RequestAudit extends OncePerRequestFilter {
         private final Clock clock;
         private final Map<String,Integer> counters=new HashMap<>();
         private long minute;
+        private final Map<String,Window> refusals=new HashMap<>();
+        private static final long FIVE_MINUTES=300_000L;
+        private static final class Window {
+            final Deque<Long> times=new ArrayDeque<>();
+            long nextAlert;
+        }
+
+        synchronized boolean refused(String subject) {
+            long now=clock.millis(), cutoff=now-FIVE_MINUTES;
+            refusals.values().removeIf(w->w.times.getLast()<=cutoff);
+            if (refusals.size()>=4096 && !refusals.containsKey(subject)) return false;
+            var window=refusals.computeIfAbsent(subject,k->new Window());
+            var times=window.times;
+            while (!times.isEmpty() && times.getFirst()<=cutoff) times.removeFirst();
+            times.addLast(now);
+            if (times.size()>10) times.removeFirst();
+            if (times.size()<10 || now<window.nextAlert) return false;
+            window.nextAlert=now+FIVE_MINUTES;
+            return true;
+        }
 
         Rates(Clock clock) { this.clock=clock; }
 
         synchronized void reset() {
+            refusals.clear();
+            resetMinute();
+        }
+
+        private void resetMinute() {
             counters.clear();
             minute=clock.millis()/60000;
         }
 
         synchronized boolean allow(String key,int max) {
-            if (clock.millis()/60000!=minute) reset();
+            if (clock.millis()/60000!=minute) resetMinute();
             if (counters.size()>=4096 && !counters.containsKey(key)) return false;
             return counters.merge(key,1,Integer::sum)<=max;
         }
@@ -103,6 +129,10 @@ final class RequestAudit extends OncePerRequestFilter {
             String event=(status>=400?"Refus ":"")+method+" "+path+" "+status;
             try {
                 db.update("insert into audit(actor,event) values (?,?)",actor,event);
+                boolean denied=(status>=400 && status<500) || Boolean.TRUE.equals(request.getAttribute(DENIED));
+                String subject=auth instanceof JwtAuthenticationToken ? "account:"+actor : "client:"+client(request);
+                if (denied && rates.refused(subject))
+                    db.update("insert into audit(actor,event) values (?,'ALERTE')",actor);
             } catch (org.springframework.dao.DataAccessException ex) {
                 logger.warn("Journal indisponible, statut HTTP "+status);
             }
