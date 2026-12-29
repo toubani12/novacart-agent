@@ -30,7 +30,7 @@ const labels = {CLIENT:"Client",VENDEUR:"Vendeur",ADMIN:"Administrateur"};
 async function api<T>(path:string, data?:object):Promise<T> {
   const form = data instanceof FormData;
   const response = await fetch("/api/"+path, {method:data?"POST":"GET",cache:"no-store",
-    headers:data&&!form?{"Content-Type":"application/json"}:undefined,
+    headers:data?{"X-NovaCart":"1",...(!form?{"Content-Type":"application/json"}:{})}:undefined,
     body:form?data:data?JSON.stringify(data):undefined});
   if (response.status===204) return undefined as T;
   const value = await response.json().catch(()=>null);

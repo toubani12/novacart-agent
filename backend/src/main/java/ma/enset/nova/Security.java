@@ -55,7 +55,7 @@ class Security implements WebMvcConfigurer {
 
     @Bean SecurityFilterChain chain(HttpSecurity http) throws Exception {
         // Seul Next.js lit le cookie. Spring reçoit une autorisation Bearer explicite.
-        return http.csrf(c -> c.disable())
+        return http.csrf(c -> c.ignoringRequestMatchers("/api/auth/login"))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a.requestMatchers("/api/auth/login", "/actuator/health").permitAll()
                 .requestMatchers("/api/**").authenticated().anyRequest().denyAll())

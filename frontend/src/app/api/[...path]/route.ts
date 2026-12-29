@@ -8,7 +8,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   const method = request.method;
   if (!allowed.has(method + " " + path)) return new NextResponse(null, {status:404});
   if (request.nextUrl.search) return NextResponse.json({error:"Paramètres inattendus"}, {status:400});
-  if (method === "POST" && request.headers.get("sec-fetch-site") === "cross-site")
+  const site = request.headers.get("sec-fetch-site");
+  if (method === "POST" && (request.headers.get("x-novacart") !== "1" || (site && site !== "same-origin")))
     return new NextResponse(null, {status:403});
   const headers = new Headers();
   const type = request.headers.get("content-type");

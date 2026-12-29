@@ -44,7 +44,7 @@ class Login implements ApplicationRunner {
 
     record Profile(String name, String role, UUID sessionId) {}
 
-    @PostMapping("/auth/login")
+    @PostMapping(value="/auth/login", consumes=MediaType.APPLICATION_JSON_VALUE)
     @Transactional
     ResponseEntity<Profile> login(@RequestBody Map<String,String> input) {
         if (!input.keySet().equals(Set.of("email","password")) || input.containsValue(null))
