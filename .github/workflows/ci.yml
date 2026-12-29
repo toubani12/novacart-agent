@@ -54,6 +54,13 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-fund --no-audit
       - run: npm run lint && npm run build
+      - name: Vérifier les en-têtes et les nonces sur deux rendus
+        run: |
+          node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3018 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:3018/
+          node ../scripts/verify-web.mjs
   codeql:
     name: CodeQL
     runs-on: ubuntu-latest
