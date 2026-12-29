@@ -10,3 +10,19 @@ Les modèles de chat sont, dans l’ordre, `gemini-3.1-flash-lite`, `gemini-3.5-
 - [Boucle des outils](https://docs.spring.io/spring-ai/reference/tools/loop.html)
 - [Google GenAI](https://docs.spring.io/spring-ai/reference/integrations/models/google-genai/chat.html) et [embeddings](https://docs.spring.io/spring-ai/reference/integrations/models/google-genai/embeddings.html)
 - [PGvector](https://docs.spring.io/spring-ai/reference/integrations/vector-stores/pgvector.html)
+
+## Accès aux données et actions
+
+La recherche applique les métadonnées de rôle et de propriétaire dans pgvector. Le registre SQL confirme ensuite la visibilité du résultat et son statut. Les opérations de lecture utilisent des requêtes fixes. Le module de connexion est le seul lecteur de la table des hachages.
+
+Un texte externe porte le propriétaire du document ou de la donnée métier. La lecture d’un texte tiers verrouille la session en base avant que le modèle en reçoive le contenu. Le serveur recalcule les outils disponibles à chaque itération. Une proposition antérieure au verrouillage ne peut plus être confirmée.
+
+Les cinq actions utilisent la mise en attente de Spring AI 2.1. Le serveur refuse une action combinée avec un autre outil. Il valide les paramètres et conserve une signature HMAC-SHA-256 portant sur la demande, le compte, la connexion, la session, le rôle, les paramètres triés et l’expiration. La confirmation compare la proposition affichée à la copie en base, vérifie la signature, puis revalide les règles métier. L’usage unique et l’écriture sont atomiques. Aucun modèle n’intervient dans la confirmation.
+
+## Confidentialité et limites
+
+Les données envoyées au modèle sont sélectionnées côté serveur. Les réponses et paramètres d’outil passent par un second contrôle qui compare les valeurs générées aux secrets configurés, aux marqueurs et aux données hors périmètre. Ce contrôle complémentaire repère les valeurs et extraits reconnaissables. Il ne garantit pas la détection de toute reformulation. Le navigateur affiche le texte via React. Les messages, arguments, jetons et contenus des fichiers sont exclus du journal d’audit.
+
+Le serveur conserve six échanges par session. La session expire après 30 minutes d’inactivité et la connexion après huit heures. La déconnexion supprime les conversations et propositions liées à la connexion. Les requêtes sont comptées en mémoire par minute sur l’instance locale. Les limites incluent 15 connexions par adresse du client HTTP de Spring, 20 messages et 5 imports par compte. Les connexions passant par le même proxy partagent la limite de ce proxy.
+
+Le profil de test remplace les deux clients de chat et le modèle d’embeddings. Le modèle de test suit les réponses prévues par le test, y compris les appels d’outils. Les vérifications de droits et les écritures utilisent une véritable base PostgreSQL avec pgvector.

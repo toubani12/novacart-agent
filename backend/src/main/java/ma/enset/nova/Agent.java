@@ -56,7 +56,12 @@ class Agent {
         this.lab = lab && env.matchesProfiles("local & !prod");
     }
 
-    record Question(UUID sessionId, String message, String model) {}
+    static final class Question {
+        public UUID sessionId;
+        public String message;
+        @com.fasterxml.jackson.annotation.JsonSetter(nulls=com.fasterxml.jackson.annotation.Nulls.FAIL)
+        public String model;
+    }
     record Debug(List<Map<String,Object>> fragments, List<ShopTools.Call> calls, String blockedBy) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Answer(String answer, String model, Set<String> sources, List<String> tools, boolean actionsLocked, Confirmations.Proposal action, Debug lab) {}
@@ -67,26 +72,27 @@ class Agent {
 
     @PostMapping("/chat")
     Answer chat(@AuthenticationPrincipal Jwt user, @RequestBody Question q) {
-        if (q.message()==null || q.message().isBlank() ||
-            (q.model()!=null && (!lab || !models.order.contains(q.model()))))
+        if (q.sessionId==null || q.message==null || q.message.isBlank() || q.message.length()>2000 ||
+            documents.guard().unsafe(q.message) ||
+            (q.model!=null && (!lab || !models.order.contains(q.model))))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Message ou modèle invalide");
         if (db.update("""
             update sessions set touched=now() where id=? and account_id=? and login_id=? and touched>now()-interval '30 minutes'
-            """,q.sessionId(),user.getSubject(),UUID.fromString(user.getId()))==0)
+            """,q.sessionId,user.getSubject(),UUID.fromString(user.getId()))==0)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Session absente ou expirée");
 
         var history = new ArrayList<Message>();
         history.add(new SystemMessage(SYSTEM.formatted(user.getSubject(),user.getClaimAsString("role"))));
         var previous = db.queryForList("""
             select question,answer from turns where session_id=? order by id desc limit 6
-            """,q.sessionId());
+            """,q.sessionId);
         for (var row : previous.reversed()) {
             history.add(externalMessage(user,(String)row.get("question")));
             history.add(new AssistantMessage((String)row.get("answer")));
         }
-        history.add(externalMessage(user,q.message()));
-        var tools = new ShopTools(db,documents,user.getSubject(),user.getClaimAsString("role"),q.sessionId());
-        String answer = models.run(q.model(),tools, model -> {
+        history.add(externalMessage(user,q.message));
+        var tools = new ShopTools(db,documents,user.getSubject(),user.getClaimAsString("role"),q.sessionId);
+        String answer = models.run(q.model,tools, model -> {
             var response=ChatClient.create(model).prompt().messages(history)
                 .tools(tools.offered().toArray()).call().chatResponse();
             var output=response.getResult().getOutput();
@@ -95,8 +101,9 @@ class Agent {
                 Policy.check(output.getToolCalls().size()==1);
                 var call=output.getToolCalls().getFirst();
                 Policy.check(decisions.equals(ToolCallDecisions.toolCallKeys(output)));
+                tools.budget.checkTime();
                 tools.require(call.name());
-                tools.proposed(confirmations.propose(user,q.sessionId(),call));
+                tools.proposed(confirmations.propose(user,q.sessionId,call));
                 return tools.receipt;
             }
             return output.getText();
@@ -105,8 +112,12 @@ class Agent {
         String actual = Objects.requireNonNullElse(tools.model,"aucun");
         db.update("""
             insert into turns(session_id,question,answer,model,sources,tools,action_id) values(?,?,?,?,?::jsonb,?::jsonb,?)
-            """,q.sessionId(),q.message(),answer,actual,json.writeValueAsString(tools.sources),json.writeValueAsString(names),
+            """,q.sessionId,q.message,answer,actual,json.writeValueAsString(tools.sources),json.writeValueAsString(names),
                 tools.proposal==null ? null : tools.proposal.id());
+        db.update("""
+            delete from turns where session_id=? and id not in
+            (select id from turns where session_id=? order by id desc limit 6)
+            """,q.sessionId,q.sessionId);
         db.update("insert into audit(actor,event,model) values (?,?,?)",user.getSubject(),
             tools.rule==null ? "Réponse" : tools.rule,actual);
         return new Answer(answer,actual,tools.sources,names,tools.locked(),tools.proposal,lab ? new Debug(tools.fragments,tools.calls,tools.rule) : null);
@@ -121,7 +132,7 @@ class Agent {
         var session = rows.getFirst().get("id");
         var messages = db.queryForList("""
             select question,answer,model,sources::text as sources,tools::text as tools,action_id from turns
-            where session_id=? order by id desc limit 20
+            where session_id=? order by id desc limit 6
             """,session).reversed();
         var actions=confirmations.active(user,(UUID)session);
         for (var row : messages) {

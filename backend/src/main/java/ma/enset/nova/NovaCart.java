@@ -30,6 +30,27 @@ class Errors {
         return ResponseEntity.status(e.getStatusCode()).body(Map.of("error", String.valueOf(e.getReason())));
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ResponseEntity<?> oversized() {
+        return ResponseEntity.status(413).body(Map.of("error","Fichier limité à 2 Mo"));
+    }
+
+    @ExceptionHandler({org.springframework.web.ErrorResponseException.class,
+        org.springframework.http.converter.HttpMessageNotReadableException.class,
+        org.springframework.web.multipart.MultipartException.class,
+        org.springframework.web.bind.ServletRequestBindingException.class,
+        org.springframework.beans.TypeMismatchException.class,
+        org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+        org.springframework.web.HttpMediaTypeNotSupportedException.class})
+    ResponseEntity<?> invalid() {
+        return ResponseEntity.badRequest().body(Map.of("error","Requête invalide"));
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<?> unexpected() {
+        return ResponseEntity.status(500).body(Map.of("error","Requête impossible"));
+    }
+
     @ExceptionHandler({org.springframework.dao.DataAccessException.class, IllegalStateException.class})
     ResponseEntity<?> unavailable() {
         return ResponseEntity.status(503).body(Map.of("error", "Service momentanément indisponible"));
