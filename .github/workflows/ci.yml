@@ -96,7 +96,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: docker build -f backend/Dockerfile --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE" .
+      - run: |
+          docker build -f backend/Dockerfile -t novacart-backend .
+          docker build --build-arg BACKEND=novacart-backend --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE" deploy/azure
       - env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
