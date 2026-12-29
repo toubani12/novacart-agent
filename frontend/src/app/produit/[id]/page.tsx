@@ -7,6 +7,7 @@ import {useShop} from "../../Shop";
 import {categories,details,money} from "../../catalog";
 import {Add,Quantity} from "../../Cart";
 import {useCart} from "../../CartState";
+import {Favorite} from "../../Favorites";
 import {Viewer} from "../../Viewer";
 import {ProductCard} from "../../ProductCard";
 
@@ -26,7 +27,7 @@ export default function ProductPage(){
     <div className="detail panel">
       <Viewer product={p} key={id}/>
       <div className="info">
-        <span className="seller">{categories[category]}</span>
+        <div className="line"><span className="seller">{categories[category]}</span><Favorite product={p}/></div>
         <h2>{p.name}</h2><strong>{money(p.price)}</strong>
         <p>{description}</p>
         <ul>{features.split(" · ").map(f=><li key={f}>{f}</li>)}</ul>

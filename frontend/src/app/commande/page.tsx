@@ -16,6 +16,7 @@ export default function Checkout(){
   if(receipt)return <div className="content empty">
     <CircleCheck size={42}/><h2>Commande confirmée</h2>
     <p>Référence {receipt.slice(0,8).toUpperCase()} · Aucun débit réel.</p>
+    <Link href={"/commandes/"+receipt}>Suivre ma commande</Link>
     <Link href="/">Continuer mes achats</Link>
   </div>;
   if(!basket)return <Skeleton/>;

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 const cookieName = process.env.NOVA_COOKIE ?? "__Host-nova-v2";
 const allowed = new Set([
+  "GET orders", "GET favorites", "GET seller/products", "GET seller/sales", "GET dashboard", "POST orders/return", "POST favorites", "POST seller/products", "POST seller/ship",
   "POST orders/detail",
-
   "GET cart", "POST cart", "POST cart/remove", "POST checkout",
   "GET session", "GET catalog", "GET audit", "GET documents", "POST documents",
   "POST auth/login", "POST auth/logout", "POST sessions", "POST chat"]);

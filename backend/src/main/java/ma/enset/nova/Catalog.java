@@ -22,4 +22,38 @@ class Catalog {
             order by p.id
             """);
     }
+
+    record Favorite(String product,Boolean saved) {}
+
+    @GetMapping("/favorites")
+    List<String> favorites(@AuthenticationPrincipal Jwt user) {
+        Policy.check("CLIENT".equals(user.getClaimAsString("role")));
+        return db.queryForList("select product from favorites where buyer=? order by product",String.class,user.getSubject());
+    }
+
+    @PostMapping("/favorites")
+    List<String> toggle(@AuthenticationPrincipal Jwt user,@RequestBody Favorite favorite) {
+        Policy.check("CLIENT".equals(user.getClaimAsString("role")) && favorite.saved()!=null);
+        String id=Cart.field(favorite.product(),64);
+        if(favorite.saved())
+            db.update("insert into favorites select ?,id from products where id=? on conflict do nothing",user.getSubject(),id);
+        else db.update("delete from favorites where buyer=? and product=?",user.getSubject(),id);
+        return favorites(user);
+    }
+
+    @GetMapping("/dashboard")
+    Map<String,Object> dashboard(@AuthenticationPrincipal Jwt user) {
+        Policy.check("ADMIN".equals(user.getClaimAsString("role")));
+        var totals=db.queryForMap("""
+            select coalesce(sum(amount-refunded),0) as revenue,
+              count(distinct coalesce(purchase_id::text,id)) as orders,
+              count(distinct coalesce(purchase_id::text,id)) filter(where status<>'Livrée') as active
+            from orders
+            """);
+        totals.put("low",db.queryForList("""
+            select p.id,p.name,a.name as seller,p.stock from products p join accounts a on p.seller=a.id
+            where p.stock<5 order by p.stock,p.id
+            """));
+        return totals;
+    }
 }

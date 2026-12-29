@@ -83,3 +83,8 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS quantity integer NOT NULL DEFAULT 1 
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS purchase_id uuid REFERENCES purchases;
 CREATE INDEX IF NOT EXISTS orders_purchase ON orders(purchase_id);
 CREATE INDEX IF NOT EXISTS orders_buyer ON orders(buyer);
+
+CREATE TABLE IF NOT EXISTS favorites (
+  buyer text REFERENCES accounts, product text REFERENCES products,
+  PRIMARY KEY (buyer,product)
+);

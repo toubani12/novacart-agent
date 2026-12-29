@@ -2,12 +2,13 @@
 import {createContext,useContext,useEffect,useState,ReactNode,useCallback} from "react";
 import Link from "next/link";
 import {usePathname} from "next/navigation";
-import {BookOpen,History,LogOut,ShoppingBag,MessageSquareText,Store} from "lucide-react";
+import {Heart,Package,ChartColumn,Boxes,Truck,BookOpen,History,LogOut,ShoppingBag,MessageSquareText,Store} from "lucide-react";
 import {api,describe,labels,User} from "./api";
 import {Product} from "./catalog";
 import {Brand} from "./Brand";
 import {CartProvider} from "./CartState";
 import {CartButton} from "./Cart";
+import {FavoritesProvider} from "./Favorites";
 import {Login} from "./Login";
 
 type Context = {user:User; products:Product[]; reload:()=>void};
@@ -47,18 +48,28 @@ function Workspace({children,user,exit}:{children:ReactNode;user:User;exit:()=>v
   useEffect(reload,[reload]);
   const nav=[
     {href:"/",title:"Boutique",icon:Store},
-    ...user.role==="CLIENT"?[{href:"/panier",title:"Mon panier",icon:ShoppingBag}]:[],
+    ...user.role==="CLIENT"?[
+      {href:"/panier",title:"Mon panier",icon:ShoppingBag},
+      {href:"/commandes",title:"Mes commandes",icon:Package},
+      {href:"/favoris",title:"Favoris",icon:Heart}
+    ]:[],
+    ...user.role==="VENDEUR"?[
+      {href:"/vendeur",title:"Mes produits",icon:Boxes},
+      {href:"/ventes",title:"Mes ventes",icon:Truck}
+    ]:[],
+    ...user.role==="ADMIN"?[{href:"/tableau",title:"Tableau de bord",icon:ChartColumn}]:[],
     {href:"/assistant",title:"Assistant",icon:MessageSquareText},
     ...user.role!=="CLIENT"?[{href:"/documents",title:"Documents",icon:BookOpen}]:[],
     ...user.role==="ADMIN"?[{href:"/audit",title:"Journal d’audit",icon:History}]:[]
   ];
-  const active=nav.find(n=>n.href===(path.startsWith("/produit/")?"/":path))||(user.role==="CLIENT"&&path==="/commande"?{href:"/commande",title:"Commande"}:null);
+  const compact:Record<string,string>={"/panier":"Panier","/commandes":"Commandes","/vendeur":"Produits","/ventes":"Ventes","/tableau":"Tableau","/audit":"Audit","/documents":"Documents"};
+  const active=nav.find(n=>n.href===(path.startsWith("/produit/")?"/":path.startsWith("/commandes/")?"/commandes":path))||(user.role==="CLIENT"&&path==="/commande"?{href:"/commande",title:"Commande"}:null);
   return <CartProvider enabled={user.role==="CLIENT"} reload={reload}>
-  <StoreContext.Provider value={{user,products:products??[],reload}}>
+  <FavoritesProvider><StoreContext.Provider value={{user,products:products??[],reload}}>
   <div className="workspace">
     <aside><Link href="/"><Brand/></Link>
       <nav aria-label="Menu principal">{nav.map(({href,title,icon:Icon})=>
-        <Link key={href} href={href} aria-current={active?.href===href?"page":undefined}><Icon size={20}/>{title}</Link>)}</nav>
+        <Link key={href} href={href} aria-current={active?.href===href?"page":undefined}><Icon size={20}/><span className="wide">{title}</span><span className="compact">{compact[href]??title}</span></Link>)}</nav>
       <div className="profile"><div className="avatar">{user.name[0]}</div>
         <div>{user.name}<small>{labels[user.role]}</small></div>
         <button className="icon" aria-label="Déconnexion" title="Déconnexion"
@@ -73,5 +84,5 @@ function Workspace({children,user,exit}:{children:ReactNode;user:User;exit:()=>v
         :!products?<Skeleton/>:children}
     </main>
   </div>
-  </StoreContext.Provider></CartProvider>;
+  </StoreContext.Provider></FavoritesProvider></CartProvider>;
 }

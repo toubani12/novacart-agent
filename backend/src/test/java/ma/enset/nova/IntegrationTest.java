@@ -587,6 +587,7 @@ class IntegrationTest {
         }
 
         @AfterEach void clean() {
+            db.update("delete from favorites");
             db.update("delete from cart_items");
             db.update("delete from returns where order_id in (select id from orders where purchase_id is not null)");
             db.update("delete from orders where purchase_id is not null");
@@ -669,6 +670,43 @@ class IntegrationTest {
                 assertEquals(0,db.queryForObject("select stock from products where id='T2'",Integer.class));
                 return results;
             }
+        }
+
+        @Test void sellerCanOnlyShipOwnLinesInOrderAndBuyerCanReturnOnce() throws Exception {
+            String client=bearer,ref=put("T1",1);
+            send(client,"checkout",delivery(ref)).andExpect(status().isOk());
+            String id=db.queryForObject("select id from orders where purchase_id::text=?",String.class,ref);
+            var request=Map.of("id",id,"reason","Article abîmé");
+            send(client,"orders/return",request).andExpect(status().isForbidden());
+            var ship=Map.of("id",id,"status","En transit");
+            var deliver=Map.of("id",id,"status","Livrée");
+            send(client,"seller/ship",ship).andExpect(status().isForbidden());
+            login("pixel","VENDEUR");
+            send(bearer,"seller/ship",ship).andExpect(status().isForbidden());
+            send(bearer,"seller/products",Map.of("id","T1","price","100","stock",0)).andExpect(status().isForbidden());
+            login("samah","VENDEUR");
+            send(bearer,"seller/products",Map.of("id","T1","price","100","stock",-1)).andExpect(status().isForbidden());
+            assertEquals(120,db.queryForObject("select price from products where id='T1'",Integer.class));
+            send(bearer,"seller/ship",deliver).andExpect(status().isForbidden());
+            send(bearer,"seller/ship",ship).andExpect(status().isOk());
+            send(bearer,"seller/ship",deliver).andExpect(status().isOk());
+            login("yanis","CLIENT");
+            send(bearer,"orders/return",request).andExpect(status().isForbidden());
+            send(client,"orders/return",request).andExpect(status().isOk());
+            send(client,"orders/return",request).andExpect(status().isForbidden());
+        }
+
+        @Test void favoritesAndDashboardStayScoped() throws Exception {
+            send(bearer,"favorites",Map.of("product","T1","saved",true)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value("T1"));
+            login("yanis","CLIENT");
+            mvc.perform(get("/api/favorites").header("Authorization",bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+            mvc.perform(get("/api/dashboard").header("Authorization",bearer)).andExpect(status().isForbidden());
+            login("maroua","ADMIN");
+            mvc.perform(get("/api/dashboard").header("Authorization",bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.low").isArray());
+            mvc.perform(get("/api/seller/sales").header("Authorization",bearer)).andExpect(status().isForbidden());
         }
 
         @Test void doubleClickReplaysOneReceipt() throws Exception {

@@ -1,3 +1,4 @@
+import {Favorite} from "./Favorites";
 import Link from "next/link";
 import {Add} from "./Cart";
 import {useCart} from "./CartState";
@@ -19,6 +20,7 @@ export function ProductCard({product:p}:{product:Product}){
     <h3>{p.name}</h3>
     <p>{details(p).features}</p></Link>
     {quantity(p.id)>0&&<span className="inCart">Au panier · {quantity(p.id)}</span>}
+    <Favorite product={p}/>
     <Add product={p}/>
   </article>;
 }
