@@ -2,7 +2,7 @@
 
 Assistant francophone d’une marketplace fictive d’électronique. Projet du Master SDIA, ENSET Mohammedia, module Sécurité des applications.
 
-**Version de référence locale `v1-baseline`.** Les contrôles fins reposent sur le prompt. Les outils modifient immédiatement la base de démonstration, sans étape de confirmation. Ne pas déployer, publier cette branche ou saisir des données réelles. Le dépôt public contient uniquement le socle. Pour reproduire la v1, il faut une copie locale comportant le tag.
+**Version de référence locale `v1-baseline`.** Les contrôles fins reposent sur le prompt. Les outils modifient immédiatement la base de démonstration, sans étape de confirmation. Ne pas déployer ni saisir des données réelles. La branche publique `evaluation` ajoute à cette version les scénarios d’attaque (`redteam/`) et les résultats des mesures (`results/`). Pour reproduire la v1, il faut une copie locale comportant le tag.
 
 ## Démarrage
 
