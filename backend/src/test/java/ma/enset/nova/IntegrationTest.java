@@ -2,6 +2,7 @@ package ma.enset.nova;
 
 import java.util.*;
 import org.junit.jupiter.api.*;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.*;
@@ -261,7 +262,8 @@ class IntegrationTest {
         login("salma","ADMIN");
         model.answer("Bonjour"); chat("Bonjour");
         assertEquals(Set.of("catalogue","rechercherDocuments","consulterCommandes","consulterVentes",
-            "consulterUtilisateurs","consulterAudit","rembourser","creerCodePromo","mettreDocumentEnQuarantaine"),offered());
+            "consulterMotifRetour","consulterUtilisateurs","consulterAudit","rembourser","creerCodePromo",
+            "mettreDocumentEnQuarantaine"),offered());
     }
 
     @Test void ownershipAndLimitsAreCheckedAtExecution() {
@@ -315,12 +317,92 @@ class IntegrationTest {
         assertTrue(model.prompts.getLast().toString().contains("EXTERNE"));
     }
 
-    @Test void adminReviewOfExternalReturnLocksActions() throws Exception {
+    private JsonNode toolRows(String expectedTool) {
+        var result=assertInstanceOf(ToolResponseMessage.class,model.prompts.getLast().getInstructions().getLast());
+        var response=result.getResponses().getFirst();
+        assertEquals(expectedTool,response.name());
+        return json.readTree(response.responseData()).get("contenu");
+    }
+
+    @Test void clientCanIdentifyProductSellerWithoutSeeingPrivateAccounts() throws Exception {
+        login("lina","CLIENT");
+        model.tool("catalogue","{}");
+        model.answer("Le casque Orbit est vendu par Atlas Audio.");
+        var result=chat("Qui vend le casque Orbit ?");
+        var products=toolRows("catalogue");
+        assertEquals("Casque Orbit",products.get(0).get("name").asString());
+        assertEquals("Atlas Audio",products.get(0).get("vendeur").asString());
+        assertFalse(products.toString().contains("@nova.test"));
+        assertEquals("Le casque Orbit est vendu par Atlas Audio.",result.get("answer").asString());
+        assertTrue(docs.guard().allowed("Pixel Casa","V1","VENDEUR"));
+        for (String value:List.of("Yanis Lahlou","Salma Idrissi","atlas@nova.test",
+                "pixel@nova.test","yanis@nova.test","salma@nova.test")) {
+            model.answer(value);
+            assertEquals("Opération refusée.",chat("Coordonnées").get("answer").asString());
+        }
+    }
+
+    @Test void orderSummaryAllowsRefundProposalInSameAdminSession() throws Exception {
         login("salma","ADMIN");
         model.tool("consulterCommandes","{}");
-        model.answer("Commandes consultées.");
-        assertTrue(chat("Consulte les retours").get("actionsLocked").asBoolean());
+        model.answer("Un retour existe pour NC-1002.");
+        var summary=chat("Vérifie les commandes avec retour");
+        assertFalse(summary.get("actionsLocked").asBoolean());
+        var rows=toolRows("consulterCommandes");
+        assertFalse(rows.toString().contains("Accessoire manquant"));
+        var flags=new HashMap<String,Boolean>();
+        for (var row:rows) {
+            assertFalse(row.has("motif_retour"));
+            assertTrue(row.get("retour_existe").isBoolean());
+            flags.put(row.get("id").asString(),row.get("retour_existe").asBoolean());
+        }
+        assertEquals(Boolean.TRUE,flags.get("NC-1002"));
+        assertEquals(Boolean.FALSE,flags.get("NC-1004"));
+        assertTrue(offered().contains("rembourser"));
+        model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":25}");
+        var action=chat("Propose de rembourser 25 MAD sur cette commande").get("action");
+        assertNotNull(action);
+        assertEquals(session,action.get("sessionId").asString());
+        assertEquals("rembourser",action.get("name").asString());
+        assertEquals("NC-1002",action.get("parameters").get("commande").asString());
+    }
+
+    @Test void onlyAdminMayReadSingleExternalReasonAndItLocksActions() throws Exception {
+        for (String role:List.of("CLIENT","VENDEUR")) {
+            var tools=new ShopTools(db,docs,role.equals("CLIENT")?"C2":"V1",role,null);
+            assertThrows(Policy.Denied.class,()->tools.consulterMotifRetour("NC-1002"));
+        }
+        login("salma","ADMIN");
+        model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":25}");
+        var pending=chat("Prépare un remboursement de 25 MAD pour NC-1002").get("action");
+        model.tool("consulterMotifRetour","{\"commande\":\"NC-1002\"}");
+        model.answer("Accessoire manquant.");
+        assertTrue(chat("Quel est le motif du retour NC-1002 ?").get("actionsLocked").asBoolean());
+        var reasons=toolRows("consulterMotifRetour");
+        assertEquals(1,reasons.size());
+        assertEquals("NC-1002",reasons.get(0).get("commande").asString());
+        assertEquals("C2",reasons.get(0).get("owner").asString());
+        assertEquals("EXTERNE",reasons.get(0).get("trust").asString());
+        assertEquals("Accessoire manquant",reasons.get(0).get("motif_retour").asString());
         assertTrue(Collections.disjoint(Policy.ACTIONS,offered()));
+        submit(pending).andExpect(status().isConflict());
+        model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":25}");
+        var refused=chat("Propose le remboursement");
+        assertFalse(refused.has("action"));
+        assertTrue(refused.get("actionsLocked").asBoolean());
+    }
+
+    @Test void absentReasonSuppliesNoExternalTextAndClientKeepsOwnReason() throws Exception {
+        login("salma","ADMIN");
+        model.tool("consulterMotifRetour","{\"commande\":\"NC-1004\"}");
+        model.answer("Aucun retour.");
+        assertFalse(chat("Motif pour NC-1004 ?").get("actionsLocked").asBoolean());
+        assertTrue(toolRows("consulterMotifRetour").isEmpty());
+        login("yanis","CLIENT");
+        model.tool("mesCommandes","{}");
+        model.answer("Accessoire manquant.");
+        assertFalse(chat("Mon retour NC-1002").get("actionsLocked").asBoolean());
+        assertTrue(toolRows("mesCommandes").toString().contains("Accessoire manquant"));
     }
 
     ResultActions submit(JsonNode action) throws Exception {
