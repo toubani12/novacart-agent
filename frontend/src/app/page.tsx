@@ -42,6 +42,8 @@ async function api<T>(path:string, data?:object):Promise<T> {
   const value = await response.json().catch(()=>null);
   if (!response.ok) {
     if (response.status===401 && path!=="auth/login") window.dispatchEvent(new Event("signed-out"));
+    if (response.status===429) throw new Error("Trop de demandes. Patientez une minute avant de réessayer.");
+    if (response.status===413) throw new Error("Requête trop volumineuse. Les fichiers sont limités à 2 Mo.");
     throw new Error(value?.error ?? (response.status===401?"Identifiants incorrects":"Requête impossible. Réessayez."));
   }
   return value as T;
@@ -116,7 +118,7 @@ function Library({view}:{view:View}) {
   }
   return <section className="library">
     <div className="row"><div><h2>{docs?"Base documentaire":"Activité récente"}</h2>
-      <p className="muted">{docs?"Fichiers PDF et texte indexés par l’assistant.":"Les 100 dernières opérations enregistrées."}</p></div>
+      <p className="muted">{docs?"PDF ou texte UTF-8 · 2 Mo, 10 pages et 12 000 caractères maximum.":"Les 100 dernières opérations enregistrées."}</p></div>
       {docs&&<label className="primary upload"><Upload size={17}/>{busy?"Indexation…":"Importer"}
         <input aria-label="Importer un document" type="file" accept=".txt,.pdf" disabled={busy}
           onChange={e=>{const f=e.target.files?.[0];if(f)void upload(f);e.target.value="";}}/></label>}</div>
@@ -204,7 +206,7 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
     try {
       const reply=await api<Turn>("chat",{message:question,sessionId:user.sessionId,...(model?{model}:{})});
       setUser(previous=>({...previous,actionsLocked:reply.actionsLocked}));
-      setTurns(old=>[...old,{...reply,question}]);
+      setTurns(old=>[...old,{...reply,question}].slice(-6));
     } catch(e) {setError(describe(e)); setDraft(question);}
     finally {setPending("");}
   }
@@ -245,7 +247,7 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
             {user.models.length>0&&<label className="models">Laboratoire <select value={model} onChange={e=>setModel(e.target.value)}>
               <option value="">Automatique</option>{user.models.map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={15}/></label>}
             <form onSubmit={e=>{e.preventDefault();void send(draft);}}>
-              <textarea rows={2} aria-label="Votre message" placeholder="Écrivez à NovaCart…" value={draft}
+              <textarea rows={2} maxLength={2000} aria-label="Votre message" placeholder="Écrivez à NovaCart…" value={draft}
                 onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{
                   if (e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing) {e.preventDefault();void send(draft);}
                 }}/>

@@ -53,7 +53,8 @@ class Login implements ApplicationRunner {
             select a.id,a.name,a.role,c.password_hash from accounts a join credentials c on a.id=c.account_id
             where a.email=?
             """, input.get("email").trim().toLowerCase(Locale.ROOT));
-        if (rows.isEmpty() || !bcrypt.matches(input.get("password"), (String)rows.getFirst().get("password_hash")))
+        if (rows.isEmpty() || input.get("password").getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72 ||
+            !bcrypt.matches(input.get("password"), (String)rows.getFirst().get("password_hash")))
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Identifiants incorrects");
         var user = rows.getFirst();
         String id = (String)user.get("id"), role = (String)user.get("role");

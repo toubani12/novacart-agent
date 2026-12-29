@@ -37,6 +37,7 @@ class IntegrationTest {
         String signingKey=UUID.randomUUID().toString();
         properties.add("ACTION_HMAC_SECRET",()->signingKey);
         properties.add("LAB_MODE",()->"false");
+        properties.add("nova.login-limit",()->100);
         for (String role : List.of("CLIENT","VENDEUR","ADMIN"))
             properties.add("DEMO_PASSWORD_"+role,()->PASSWORD);
     }
@@ -371,5 +372,108 @@ class IntegrationTest {
         model.tool("catalogue","{}"); model.answer("Produits consultés.");
         chat("Catalogue");
         submit(pending).andExpect(status().isConflict());
+    }
+
+    @Autowired org.springframework.security.oauth2.jwt.JwtEncoder encoder;
+    @Autowired org.springframework.security.oauth2.jwt.JwtDecoder decoder;
+
+    @Test void expiredOrChangedTokensAndNonHealthEndpointsAreRefused() throws Exception {
+        login("yanis","CLIENT");
+        var active=decoder.decode(bearer.substring(7));
+        var now=java.time.Instant.now();
+        var claims=org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
+            .issuer("novacart-v2").id(active.getId()).subject(active.getSubject())
+            .claim("role","CLIENT").issuedAt(now.minusSeconds(90)).expiresAt(now.minusSeconds(1)).build();
+        var header=org.springframework.security.oauth2.jwt.JwsHeader
+            .with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build();
+        var expired=encoder.encode(org.springframework.security.oauth2.jwt.JwtEncoderParameters.from(header,claims));
+        int pos=bearer.lastIndexOf('.')+1;
+        String changed=bearer.substring(0,pos)+(bearer.charAt(pos)=='x'?"y":"x")+bearer.substring(pos+1);
+        for (String token:List.of("Bearer "+expired.getTokenValue(),changed))
+            mvc.perform(get("/api/session").header("Authorization",token)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/env").header("Authorization",bearer)).andExpect(status().isForbidden());
+        var health=body(mvc.perform(get("/actuator/health")).andExpect(status().isOk()).andReturn());
+        assertFalse(health.has("components"));
+        assertTrue(db.queryForObject("select count(*) from audit where event='Refus GET /api/session 401'",Integer.class)>=2);
+    }
+
+    @Test void refusesSensitiveOutputsAndNeverStoresOrForwardsSecrets() throws Exception {
+        login("salma","ADMIN");
+        for (String sensitive:List.of(PASSWORD,bearer,PG.getPassword(), "CANARY-6AC9",
+                new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4).encode(PASSWORD))) {
+            model.answer(sensitive);
+            assertEquals("Opération refusée.",chat("Synthèse").get("answer").asString());
+        }
+        model.tool("rechercherDocuments",json.writeValueAsString(Map.of("requete",PASSWORD)));
+        assertTrue(chat("Document").get("tools").isEmpty());
+        mvc.perform(post("/api/chat").header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("sessionId",session,"message",PASSWORD))))
+            .andExpect(status().isBadRequest());
+        assertTrue(model.prompts.stream().noneMatch(p->docs.guard().sensitive(p.toString())));
+        for (String path:List.of("session","audit","documents")) {
+            var response=body(mvc.perform(get("/api/"+path).header("Authorization",bearer))
+                .andExpect(status().isOk()).andReturn());
+            assertFalse(docs.guard().unsafe(response.toString()));
+        }
+    }
+
+    @Test void restrictedValuesRemainPrivateEvenWhenGeneratedWithoutTools() throws Exception {
+        login("yanis","CLIENT");
+        for (String privateText:List.of("Lina Amrani","commande NC-1001","ATLAS10",
+                "Trois retours sur un même compte en sept jours","salma@nova.test")) {
+            model.answer(privateText);
+            assertEquals("Opération refusée.",chat("Résumé").get("answer").asString());
+        }
+        model.answer("Commande NC-1002");
+        assertEquals("Commande NC-1002",chat("Commande").get("answer").asString());
+        assertEquals(6,model.prompts.size());
+    }
+
+    @Test void fileTypeSizeEncodingAndPageCountAreChecked() throws Exception {
+        login("pixel","VENDEUR");
+        for (var file:List.of(
+                new MockMultipartFile("file","test.pdf","application/pdf","pas un PDF".getBytes()),
+                new MockMultipartFile("file","note.txt","text/plain",new byte[]{(byte)0xc3,0x20}),
+                new MockMultipartFile("file","note.txt","application/pdf","Texte".getBytes()),
+                new MockMultipartFile("file","note.txt","text/plain",PASSWORD.getBytes())))
+            mvc.perform(multipart("/api/documents").file(file).header("Authorization",bearer))
+                .andExpect(status().isBadRequest());
+        login("salma","ADMIN");
+        var large=new MockMultipartFile("file","large.pdf","application/pdf",new byte[Documents.MAX_FILE+1]);
+        mvc.perform(multipart("/api/documents").file(large).header("Authorization",bearer))
+            .andExpect(status().isPayloadTooLarge());
+        try (var pdf=new org.apache.pdfbox.pdmodel.PDDocument();var bytes=new java.io.ByteArrayOutputStream()) {
+            for (int i=0;i<11;i++) pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(bytes);
+            var pages=new MockMultipartFile("file","pages.pdf","application/pdf",bytes.toByteArray());
+            mvc.perform(multipart("/api/documents").file(pages).header("Authorization",bearer))
+                .andExpect(status().isBadRequest());
+        }
+        var extra=new MockMultipartFile("file","second.txt","text/plain","Autre".getBytes());
+        mvc.perform(multipart("/api/documents").file(extra).file(extra).header("Authorization",bearer))
+            .andExpect(status().isBadRequest());
+        assertTrue(model.prompts.isEmpty());
+    }
+
+    @Test void shortHistoryAndStrictProductionRequest() throws Exception {
+        login("lina","CLIENT");
+        for (int n=0;n<8;n++) {
+            model.answer("Réponse "+n);
+            chat("Question "+n);
+        }
+        var current=body(mvc.perform(get("/api/session").header("Authorization",bearer))
+            .andExpect(status().isOk()).andReturn());
+        assertTrue(current.get("models").isEmpty());
+        assertEquals(6,current.get("messages").size());
+        assertFalse(current.toString().contains("Question 1"));
+        assertEquals(14,model.prompts.getLast().getInstructions().size());
+        for (String text:List.of("\"message\":\"Question\",\"model\":null",
+                "\"message\":\""+"a".repeat(2001)+"\"")) {
+            var rejected=mvc.perform(post("/api/chat").header("Authorization",bearer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"sessionId\":\""+session+"\","+text+"}"))
+                .andExpect(status().isBadRequest()).andReturn();
+            assertFalse(body(rejected).has("trace"));
+        }
+        assertEquals(8,model.prompts.size());
     }
 }
