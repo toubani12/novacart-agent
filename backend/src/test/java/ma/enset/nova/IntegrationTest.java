@@ -603,4 +603,14 @@ class IntegrationTest {
         attempt("192.0.2.12",PROXY,"badr@nova.test",PASSWORD).andExpect(status().isOk());
         attempt("192.0.2.12","invalide","yanis@nova.test",PASSWORD).andExpect(status().isOk());
     }
+
+    @Test void unknownRouteAndMethodReturnShortErrors() throws Exception {
+        login("badr","CLIENT");
+        var missing=body(mvc.perform(get("/api/inconnue").header("Authorization",bearer))
+            .andExpect(status().isNotFound()).andReturn());
+        var method=body(mvc.perform(get("/api/chat").header("Authorization",bearer))
+            .andExpect(status().isMethodNotAllowed()).andExpect(header().string("Allow","POST")).andReturn());
+        assertEquals("{\"error\":\"Route introuvable\"}",missing.toString());
+        assertEquals("{\"error\":\"Méthode non autorisée\"}",method.toString());
+    }
 }

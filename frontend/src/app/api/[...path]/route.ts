@@ -18,8 +18,11 @@ function unavailable(path: string) {
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const path = (await context.params).path.join("/");
   const method = request.method;
-  const confirmation = method === "POST" && /^actions\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/confirm$/.test(path);
-  if (!confirmation && !allowed.has(method + " " + path)) return new NextResponse(null, {status:404});
+  const confirmation = /^actions\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/confirm$/.test(path);
+  const methods = confirmation ? ["POST"] : ["GET","POST"].filter(m=>allowed.has(m+" "+path));
+  if (!methods.length) return NextResponse.json({error:"Route introuvable"},{status:404});
+  if (!methods.includes(method))
+    return NextResponse.json({error:"Méthode non autorisée"},{status:405,headers:{Allow:methods.join(", ")}});
   if (request.nextUrl.search) return NextResponse.json({error:"Paramètres inattendus"}, {status:400});
   const site = request.headers.get("sec-fetch-site");
   if (method === "POST" && (request.headers.get("x-novacart") !== "1" || (site && site !== "same-origin")))
@@ -64,4 +67,4 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   }
 }
 
-export {proxy as GET, proxy as POST};
+export {proxy as GET, proxy as POST, proxy as DELETE, proxy as PATCH, proxy as PUT, proxy as HEAD, proxy as OPTIONS};

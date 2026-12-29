@@ -27,3 +27,8 @@ async function page() {
 }
 assert.notEqual(await page(),await page());
 console.log("En-têtes et nonces valides");
+for (const [path,method,status] of [["inconnue","GET",404],["chat","GET",405],["session","DELETE",405]]) {
+  const res=await fetch(base+"/api/"+path,{method});
+  assert.equal(res.status,status);
+  assert.deepEqual(await res.json(),{error:status===404?"Route introuvable":"Méthode non autorisée"});
+}
