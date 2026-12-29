@@ -33,11 +33,15 @@ final class ShopTools {
     int searches;
     final TurnBudget budget=new TurnBudget();
 
-    void verify(String text) {
-        if (documents!=null && text!=null && !documents.guard().allowed(text,account,role)) {
+    String checkedText(String text) {
+        if (documents==null || text==null) return text;
+        var guard=documents.guard();
+        if ("ADMIN".equals(role) && !guard.sensitive(text)) return guard.mask(text);
+        if (!guard.allowed(text,account,role)) {
             rule="SORTIE_CONFIDENTIELLE";
             throw new Policy.Denied();
         }
+        return text;
     }
 
     void verifyCall(String name,String args) {

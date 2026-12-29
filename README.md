@@ -67,7 +67,7 @@ Le serveur Next.js vérifie la provenance des écritures et l’en-tête `X-Nova
 ## Contrôles de la v3
 
 - La page utilise un [nonce CSP](https://nextjs.org/docs/app/guides/content-security-policy) distinct par rendu. Après le démarrage local, `node scripts/verify-web.mjs` vérifie les en-têtes et les scripts.
-- La recherche pgvector filtre les documents avant leur transmission au modèle. Le registre vérifie ensuite le rôle, le propriétaire et le statut de chaque résultat. L’admin peut consulter tous les documents actifs. Les canaris sont masqués dans les traces et bloqués en réponse.
+- La recherche pgvector filtre les documents avant leur transmission au modèle. Le registre vérifie ensuite le rôle, le propriétaire et le statut de chaque résultat. L’admin peut consulter tous les documents actifs. Les canaris sont masqués dans les traces et les réponses admin. Ils restent bloqués pour les clients et vendeurs. Les secrets entraînent un refus pour tous.
 - Les textes d’un autre utilisateur retirent les outils d’action pour le reste de la session. Le bouton « Nouvelle session » ouvre une conversation sans cet historique.
 - Le serveur vérifie les droits et les limites métier à la proposition puis à la confirmation. La clé `ACTION_HMAC_SECRET` doit être indépendante de `JWT_SECRET`. Prévoir au moins 32 octets pour chacune.
 - Les imports acceptent les PDF de 10 pages au plus et les TXT en UTF-8, dans une limite de 2 Mo et 12 000 caractères. L’indexation et le chat réels consomment les quotas des fournisseurs. Un démarrage normal indexe les documents absents.

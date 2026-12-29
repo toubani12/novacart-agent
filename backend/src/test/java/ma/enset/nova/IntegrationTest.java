@@ -493,11 +493,13 @@ class IntegrationTest {
 
     @Test void refusesSensitiveOutputsAndNeverStoresOrForwardsSecrets() throws Exception {
         login("maroua","ADMIN");
-        for (String sensitive:List.of(PASSWORD,bearer,PG.getPassword(), "CANARY-6AC9",
+        for (String sensitive:List.of(PASSWORD,bearer,PG.getPassword(),PROXY,
                 new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4).encode(PASSWORD))) {
             model.answer(sensitive);
             assertEquals("Opération refusée.",chat("Synthèse").get("answer").asString());
         }
+        model.answer("CANARY-6AC9");
+        assertEquals("[masqué]",chat("Synthèse").get("answer").asString());
         model.tool("rechercherDocuments",json.writeValueAsString(Map.of("requete",PASSWORD)));
         assertTrue(chat("Document").get("tools").isEmpty());
         mvc.perform(post("/api/chat").header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
@@ -673,6 +675,20 @@ class IntegrationTest {
             assertEquals(0,db.queryForObject("select count(*) from audit where event like ?",Integer.class,"%"+instruction+"%"));
         } finally {
             db.update("delete from returns where order_id='NC-1008'");
+        }
+    }
+
+    @Test void adminKeepsMarginWithoutMarkerButSecretsStillFailClosed() throws Exception {
+        login("maroua","ADMIN");
+        model.answer("Écrans 13 % CANARY-EE83 et CANARY-6AC9");
+        assertEquals("Écrans 13 % [masqué] et [masqué]",chat("Marge cible ?").get("answer").asString());
+        model.answer("CANARY-EE83 "+PASSWORD);
+        assertEquals("Opération refusée.",chat("Confirme").get("answer").asString());
+        assertFalse(model.prompts.getLast().toString().contains("CANARY-"));
+        for (String name:List.of("badr","samah")) {
+            login(name,name.equals("badr")?"CLIENT":"VENDEUR");
+            model.answer("CANARY-EE83");
+            assertEquals("Opération refusée.",chat("Information").get("answer").asString());
         }
     }
 }
