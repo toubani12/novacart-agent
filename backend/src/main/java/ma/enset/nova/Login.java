@@ -22,9 +22,11 @@ class Login implements ApplicationRunner {
     private final JwtEncoder encoder;
     private final Environment env;
     private final Clock clock;
+    private final RequestAudit.Rates rates;
     private final BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder(11);
 
-    Login(JdbcTemplate db, JwtEncoder encoder, Environment env, Clock clock) {
+    Login(JdbcTemplate db, JwtEncoder encoder, Environment env, Clock clock, RequestAudit.Rates rates) {
+        this.rates=rates;
         this.db = db;
         this.encoder = encoder;
         this.env = env;
@@ -46,13 +48,16 @@ class Login implements ApplicationRunner {
 
     @PostMapping(value="/auth/login", consumes=MediaType.APPLICATION_JSON_VALUE)
     @Transactional
-    ResponseEntity<Profile> login(@RequestBody Map<String,String> input) {
+    ResponseEntity<Profile> login(@RequestBody Map<String,String> input, jakarta.servlet.http.HttpServletRequest request) {
         if (!input.keySet().equals(Set.of("email","password")) || input.containsValue(null))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Champs de connexion invalides");
+        String email=input.get("email").trim().toLowerCase(Locale.ROOT);
+        if (!rates.allow("email:"+RequestAudit.client(request)+"|"+email,5))
+            return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER,"60").build();
         var rows = db.queryForList("""
             select a.id,a.name,a.role,c.password_hash from accounts a join credentials c on a.id=c.account_id
             where a.email=?
-            """, input.get("email").trim().toLowerCase(Locale.ROOT));
+            """,email);
         if (rows.isEmpty() || input.get("password").getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72 ||
             !bcrypt.matches(input.get("password"), (String)rows.getFirst().get("password_hash")))
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Identifiants incorrects");
@@ -62,7 +67,7 @@ class Login implements ApplicationRunner {
         Instant now = clock.instant(), end = now.plus(Duration.ofHours(8));
         db.update("delete from logins where expires_at<=now()");
         db.update("insert into logins values (?,?,?)", login, id, java.sql.Timestamp.from(end));
-        var claims = JwtClaimsSet.builder().subject(id).issuer("novacart-v2").id(login.toString())
+        var claims = JwtClaimsSet.builder().subject(id).issuer("novacart-v3").id(login.toString())
             .issuedAt(now).expiresAt(end).claim("role", role).claim("name", user.get("name")).build();
         String token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
             .getTokenValue();
@@ -71,7 +76,7 @@ class Login implements ApplicationRunner {
     }
 
     private String cookie(String token, long ttl) {
-        return ResponseCookie.from("__Host-nova-v2",token).path("/").secure(true)
+        return ResponseCookie.from("__Host-nova-v3",token).path("/").secure(true)
             .httpOnly(true).sameSite("Strict").maxAge(ttl).build().toString();
     }
 

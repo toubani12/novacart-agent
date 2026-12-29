@@ -9,5 +9,5 @@ WORKDIR /app
 COPY --from=build /code/target/novacart-2.0.0.jar app.jar
 COPY data /data
 USER 10001
-EXPOSE 8187
+EXPOSE 8188
 ENTRYPOINT ["java","-jar","app.jar"]

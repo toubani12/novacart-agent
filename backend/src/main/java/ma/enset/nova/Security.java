@@ -79,15 +79,15 @@ class Security implements WebMvcConfigurer {
             return found ? OAuth2TokenValidatorResult.success() : invalid;
         };
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-            JwtValidators.createDefaultWithIssuer("novacart-v2"), active));
+            JwtValidators.createDefaultWithIssuer("novacart-v3"), active));
         return decoder;
     }
 
     @Bean SecurityFilterChain chain(HttpSecurity http,JdbcTemplate db,
-            @Value("${nova.login-limit:15}") int loginLimit) throws Exception {
+            @Value("${nova.login-limit:15}") int loginLimit, @Value("${PROXY_SECRET}") String proxySecret) throws Exception {
         // Seul Next.js lit le cookie. Spring reçoit une autorisation Bearer explicite.
         return http.csrf(c -> c.ignoringRequestMatchers("/api/auth/login"))
-            .addFilterBefore(new RequestAudit(db,rates,loginLimit),org.springframework.security.web.csrf.CsrfFilter.class)
+            .addFilterBefore(new RequestAudit(db,rates,loginLimit,proxySecret),org.springframework.security.web.csrf.CsrfFilter.class)
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a.requestMatchers("/api/auth/login", "/actuator/health").permitAll()
                 .requestMatchers("/api/**").authenticated().anyRequest().denyAll())

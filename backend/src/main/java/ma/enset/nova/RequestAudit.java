@@ -2,6 +2,9 @@ package ma.enset.nova;
 
 import java.io.IOException;
 import java.time.Clock;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.net.InetAddress;
 import java.util.*;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
@@ -17,11 +20,30 @@ final class RequestAudit extends OncePerRequestFilter {
     private final JdbcTemplate db;
     private final Rates rates;
     private final int loginLimit;
+    private final byte[] proxySecret;
+    private static final String CLIENT = RequestAudit.class.getName()+".client";
 
-    RequestAudit(JdbcTemplate db,Rates rates,int loginLimit) {
+    RequestAudit(JdbcTemplate db,Rates rates,int loginLimit,String secret) {
+        proxySecret=secret.getBytes(StandardCharsets.UTF_8);
+        if (proxySecret.length<32) throw new IllegalArgumentException("Secret de proxy trop court");
         this.db=db;
         this.rates=rates;
         this.loginLimit=loginLimit;
+    }
+
+    private String address(HttpServletRequest request) {
+        String proof=request.getHeader("X-Nova-Proxy");
+        String ip=request.getHeader("X-Nova-Client");
+        if (proof!=null && ip!=null && ip.length()<=45 && ip.matches("[a-fA-F0-9:.]+")
+                && MessageDigest.isEqual(proxySecret,proof.getBytes(StandardCharsets.UTF_8))) {
+            try { return InetAddress.getByName(ip).getHostAddress(); }
+            catch (java.net.UnknownHostException ignored) { /* Utiliser la connexion directe. */ }
+        }
+        return request.getRemoteAddr();
+    }
+
+    static String client(HttpServletRequest request) {
+        return (String)request.getAttribute(CLIENT);
     }
 
     static final class Rates {
@@ -59,10 +81,12 @@ final class RequestAudit extends OncePerRequestFilter {
         String method=Set.of("GET","POST").contains(request.getMethod())?request.getMethod():"Autre";
         boolean complete=false;
         try {
-            boolean login=path.equals("/api/auth/login");
+            String client=address(request);
+            request.setAttribute(CLIENT,client);
+            boolean login=path.equals("/api/auth/login") && method.equals("POST");
             long max=path.equals("/api/documents") ? 3*1024*1024 : 16384;
-            if (!rates.allow("ip:"+request.getRemoteAddr(),240) ||
-                (login && !rates.allow("login:"+request.getRemoteAddr(),loginLimit))) {
+            if (!rates.allow("ip:"+client,240) ||
+                (login && !rates.allow("login:"+client,loginLimit))) {
                 response.setStatus(429);
                 response.setHeader("Retry-After","60");
             } else if ("POST".equals(method) && (request.getContentLengthLong()>max ||

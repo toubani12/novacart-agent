@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 
 const allowed = new Set(["GET session", "GET audit", "GET documents", "POST documents",
@@ -30,12 +31,21 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       return NextResponse.json({error:"Taille de requête invalide"},{status:413});
   }
   const headers = new Headers();
+  // Vercel remplace cet en-tête à l’entrée. En local, seul le serveur Node connaît la socket.
+  const ip = process.env.VERCEL === "1"
+    ? request.headers.get("x-vercel-forwarded-for")
+    : process.env.NOVA_SOCKET === "1" ? request.headers.get("x-nova-socket") : null;
+  const proof = process.env.PROXY_SECRET;
+  if (ip && isIP(ip) && proof) {
+    headers.set("X-Nova-Client",ip);
+    headers.set("X-Nova-Proxy",proof);
+  }
   const type = request.headers.get("content-type");
   if (type) headers.set("Content-Type",type);
-  const jwt = request.cookies.get("__Host-nova-v2")?.value;
+  const jwt = request.cookies.get("__Host-nova-v3")?.value;
   if (jwt && path !== "auth/login") headers.set("Authorization", "Bearer " + jwt);
   try {
-    const url = (process.env.API_URL ?? "http://127.0.0.1:8187") + "/api/" + path;
+    const url = (process.env.API_URL ?? "http://127.0.0.1:8188") + "/api/" + path;
     const res = await fetch(url, {method,headers,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(235000),
       body: method === "POST" ? await request.arrayBuffer() : undefined});
     // Page d’erreur d’Azure (serveur arrêté, en réveil ou trop lent) : le backend répond toujours en JSON.
@@ -45,7 +55,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     const cookie = res.headers.get("set-cookie");
     if (cookie && path.startsWith("auth/")) out.set("Set-Cookie",cookie);
     if (res.status===401 || path==="auth/logout")
-      out.set("Set-Cookie","__Host-nova-v2=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
+      out.set("Set-Cookie","__Host-nova-v3=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
     out.set("X-Content-Type-Options","nosniff");
     const body = res.body ? (await res.text()).replaceAll("<","\\u003c").replaceAll(">","\\u003e").replaceAll("&","\\u0026") : null;
     return new NextResponse(body,{status:res.status,headers:out});

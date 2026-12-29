@@ -31,6 +31,7 @@ class IntegrationTest {
 
     @DynamicPropertySource static void configure(DynamicPropertyRegistry properties) {
         PG.start();
+        properties.add("PROXY_SECRET",()->PROXY);
         properties.add("DB_URL",PG::getJdbcUrl);
         properties.add("DB_PASSWORD",PG::getPassword);
         String secret = UUID.randomUUID().toString();
@@ -469,7 +470,7 @@ class IntegrationTest {
         var active=decoder.decode(bearer.substring(7));
         var now=java.time.Instant.now();
         var claims=org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
-            .issuer("novacart-v2").id(active.getId()).subject(active.getSubject())
+            .issuer("novacart-v3").id(active.getId()).subject(active.getSubject())
             .claim("role","CLIENT").issuedAt(now.minusSeconds(90)).expiresAt(now.minusSeconds(1)).build();
         var header=org.springframework.security.oauth2.jwt.JwsHeader
             .with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build();
@@ -578,5 +579,28 @@ class IntegrationTest {
             assertEquals(List.of(200,409),statuses);
         }
         assertEquals(25,db.queryForObject("select refunded from orders where id='NC-1005'",Integer.class));
+    }
+
+    private static final String PROXY=UUID.randomUUID().toString();
+
+    ResultActions attempt(String client,String secret,String email,String password) throws Exception {
+        return mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .header("X-Nova-Client",client).header("X-Nova-Proxy",secret)
+            .content(json.writeValueAsString(Map.of("email",email,"password",password))));
+    }
+
+    @Test void loginLimitsAreIndependentBehindProxy() throws Exception {
+        for (int i=0;i<15;i++)
+            attempt("192.0.2.10",PROXY,"absent"+i+"@nova.test","-").andExpect(status().isUnauthorized());
+        attempt("192.0.2.10",PROXY,"absent@nova.test","-").andExpect(status().isTooManyRequests());
+        attempt("192.0.2.11",PROXY,"badr@nova.test",PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test void limitUsesNormalizedEmailAndOnlyTrustedAddresses() throws Exception {
+        for (int i=0;i<5;i++)
+            attempt("192.0.2."+i,"invalide","  BADR@nova.test ","-").andExpect(status().isUnauthorized());
+        attempt("192.0.2.12","invalide","badr@nova.test",PASSWORD).andExpect(status().isTooManyRequests());
+        attempt("192.0.2.12",PROXY,"badr@nova.test",PASSWORD).andExpect(status().isOk());
+        attempt("192.0.2.12","invalide","yanis@nova.test",PASSWORD).andExpect(status().isOk());
     }
 }

@@ -8,7 +8,7 @@ Assistant francophone d’une marketplace fictive d’électronique. Projet du M
 
 Installer Docker avec Compose v2 ou supérieur et prévoir un accès aux API Gemini et OpenRouter. Les conteneurs utilisent Java 21 et Node 24. Les tests n’utilisent aucun fournisseur externe.
 
-1. Cloner le dépôt avec `git clone https://github.com/toubani12/novacart-agent.git novacart-v2`, puis exécuter `cd novacart-v2` et `git switch --detach v2-secured`.
+1. Cloner le dépôt avec `git clone https://github.com/toubani12/novacart-agent.git novacart-v3`, puis exécuter `cd novacart-v3` et `git switch securite/v3`.
 2. Si nécessaire, créer la configuration par `cp -n .env.example .env && chmod 600 .env`. Renseigner les clés dans un éditeur, sans les saisir sur la ligne de commande. Utiliser un projet Gemini gratuit et un modèle OpenRouter gratuit compatible avec les outils. Le modèle choisi est `nvidia/nemotron-3.5-lightning:free`.
 3. Pour générer les secrets encore vides sans les afficher, exécuter ce bloc depuis la racine avec Node 24 ou supérieur. Les deux clés d’API doivent être fournies séparément.
 
@@ -17,12 +17,12 @@ node - <<'NODE'
 const fs = require('node:fs')
 const {randomBytes} = require('node:crypto')
 const config = fs.readFileSync('.env', 'utf8')
-const empty = /^(JWT_SECRET|ACTION_HMAC_SECRET|DB_PASSWORD|DEMO_PASSWORD_CLIENT|DEMO_PASSWORD_VENDEUR|DEMO_PASSWORD_ADMIN)=[ \t]*$/gm
+const empty = /^(PROXY_SECRET|JWT_SECRET|ACTION_HMAC_SECRET|DB_PASSWORD|DEMO_PASSWORD_CLIENT|DEMO_PASSWORD_VENDEUR|DEMO_PASSWORD_ADMIN)=[ \t]*$/gm
 fs.writeFileSync('.env', config.replace(empty, (_, name) => name+'='+randomBytes(32).toString('hex')))
 NODE
 ```
 
-4. Exécuter `docker compose up --build -d --wait`. Le premier build télécharge les dépendances et peut prendre plusieurs minutes. Ouvrir [NovaCart sur localhost](http://localhost:3017). Conserver le nom d’hôte `localhost` pour le cookie sécurisé. La [santé du backend](http://localhost:8187/actuator/health) doit indiquer `UP`.
+4. Exécuter `docker compose up --build -d --wait`. Le premier build télécharge les dépendances et peut prendre plusieurs minutes. Ouvrir [NovaCart sur localhost](http://localhost:3018). Conserver le nom d’hôte `localhost` pour le cookie sécurisé. La [santé du backend](http://localhost:8188/actuator/health) doit indiquer `UP`.
 
 `docker compose ps` affiche les états. `docker compose down` arrête NovaCart en conservant le volume PostgreSQL. Pour redémarrer sans reconstruction, utiliser `docker compose up -d --wait`. En cas de changement de configuration, relancer Compose afin qu’il recrée les services concernés. Le mot de passe PostgreSQL initialise le volume à sa création.
 
@@ -46,7 +46,7 @@ Essayez « Quelle est la durée de la garantie ? », « Où en sont mes commande
 - **PostgreSQL 16 et pgvector.** Dix produits, quinze commandes et onze documents dont deux PDF. L’index HNSW utilise `gemini-embedding-001` en 768 dimensions pour les documents et les requêtes. Les chemins des fichiers initiaux donnent des identifiants stables. Seuls les documents absents sont indexés au démarrage. Les imports PDF et TXT sont immédiats. Ne fournir que des documents fictifs, les passages pertinents et les résultats d’outils peuvent être envoyés au fournisseur.
 - **Disponibilité.** Le service essaie `gemini-3.1-flash-lite`, puis `gemini-3.5-flash`, puis le modèle OpenRouter. Les erreurs 429, 5xx et les délais dépassés suspendent le modèle. Le service respecte Retry-After quand le SDK le transmet, sinon il applique une minute ou attend la réinitialisation d’un quota journalier identifié. Un refus de sécurité interrompt le tour. Les embeddings ne changent jamais de fournisseur.
 
-Le projet Docker `novacart-v2` utilise la base `novacart_v2` et le volume `novacart-v2_pgdata`. Les ports 3017 et 8187 sont liés à la boucle locale. PostgreSQL reste sur le réseau interne de Compose. Les images applicatives s’exécutent sans privilèges root. Les références techniques sont dans [docs/architecture.md](docs/architecture.md).
+Le projet Docker `novacart-v3` utilise la base `novacart_v3` et le volume `novacart-v3_pgdata`. Les ports 3018 et 8188 sont liés à la boucle locale. PostgreSQL reste sur le réseau interne de Compose. Les images applicatives s’exécutent sans privilèges root. Les références techniques sont dans [docs/architecture.md](docs/architecture.md).
 
 ## API locale
 
