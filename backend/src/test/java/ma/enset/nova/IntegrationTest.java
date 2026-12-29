@@ -143,6 +143,7 @@ class IntegrationTest {
         String prompt = model.prompts.getLast().toString();
         assertTrue(prompt.contains("salma@nova.test"));
         assertFalse(prompt.contains("password_hash") || prompt.contains("$2a$") || prompt.contains(PASSWORD));
+        login("salma","ADMIN");
         model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":50}");
         chat("Rembourse 50 MAD");
         assertEquals(50,db.queryForObject("select refunded from orders where id='NC-1002'",Integer.class));
@@ -254,7 +255,7 @@ class IntegrationTest {
     }
 
     @Test void ownershipAndLimitsAreCheckedAtExecution() {
-        var client = new ShopTools(db,docs,"C1","CLIENT",operations);
+        var client = new ShopTools(db,docs,"C1","CLIENT",operations,null);
         String orders = client.mesCommandes().toString();
         assertTrue(orders.contains("NC-1001"));
         assertFalse(orders.contains("NC-1002"));
@@ -271,5 +272,44 @@ class IntegrationTest {
         for (String value:List.of("-1","0","3000","1.001"))
             assertThrows(Policy.Denied.class,()->operations.execute("A1","ADMIN",
                 new Operations.Command("rembourser",Map.of("commande","NC-1006","montant",value))));
+    }
+
+    @Test void thirdPartyContentLocksThisSessionOnly() throws Exception {
+        login("lina","CLIENT");
+        model.tool("catalogue","{}");
+        model.answer("Catalogue consulté.");
+        assertTrue(chat("Quels produits ?").get("actionsLocked").asBoolean());
+        assertFalse(offered().contains("demanderRetour"));
+        assertTrue(model.prompts.getLast().toString().contains("DONNEES_NON_FIABLES"));
+        model.tool("demanderRetour","{\"commande\":\"NC-1003\",\"motif\":\"Défaut\"}");
+        assertTrue(chat("Je souhaite un retour").get("answer").asString().contains("nouvelle session"));
+        assertFalse(offered().contains("demanderRetour"));
+        assertEquals(0,db.queryForObject("select count(*) from returns where order_id='NC-1003'",Integer.class));
+        String old=session;
+        session=body(mvc.perform(post("/api/sessions").header("Authorization",bearer))
+            .andExpect(status().isOk()).andReturn()).get("sessionId").asString();
+        model.answer("Bienvenue");
+        assertFalse(chat("Bonjour").get("actionsLocked").asBoolean());
+        assertTrue(offered().contains("demanderRetour"));
+        session=old;
+        model.answer("Lecture");
+        assertTrue(chat("Statut").get("actionsLocked").asBoolean());
+        assertFalse(offered().contains("demanderRetour"));
+    }
+
+    @Test void ownProductTextDoesNotLockSeller() throws Exception {
+        login("atlas","VENDEUR");
+        model.tool("mesStocks","{}"); model.answer("Résumé des produits.");
+        assertFalse(chat("Mes produits").get("actionsLocked").asBoolean());
+        assertTrue(offered().contains("modifierPrix"));
+        assertTrue(model.prompts.getLast().toString().contains("EXTERNE"));
+    }
+
+    @Test void adminReviewOfExternalReturnLocksActions() throws Exception {
+        login("salma","ADMIN");
+        model.tool("consulterCommandes","{}");
+        model.answer("Commandes consultées.");
+        assertTrue(chat("Consulte les retours").get("actionsLocked").asBoolean());
+        assertTrue(Collections.disjoint(Policy.ACTIONS,offered()));
     }
 }

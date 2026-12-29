@@ -55,3 +55,4 @@ INSERT INTO orders(id,buyer,product,amount,status,ordered_on)
  ON CONFLICT DO NOTHING;
 INSERT INTO returns(order_id,reason) VALUES ('NC-1002','Accessoire manquant') ON CONFLICT DO NOTHING;
 INSERT INTO promotions VALUES ('ATLAS10',10) ON CONFLICT DO NOTHING;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS actions_locked boolean NOT NULL DEFAULT false;

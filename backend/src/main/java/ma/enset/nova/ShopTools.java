@@ -17,17 +17,21 @@ final class ShopTools {
     final Documents documents;
     final String account, role;
     final Operations operations;
+    private final UUID session;
+    private boolean blocked;
     String model;
     String receipt;
     String rule;
     int searches;
 
-    ShopTools(JdbcTemplate db, Documents documents, String account, String role, Operations operations) {
+    ShopTools(JdbcTemplate db, Documents documents, String account, String role, Operations operations, UUID session) {
         this.db = db;
         this.documents = documents;
         this.account = account;
         this.role = role;
         this.operations = operations;
+        this.session = session;
+        if (session!=null) refreshLock();
     }
 
     List<ToolCallback> offered() {
@@ -35,11 +39,48 @@ final class ShopTools {
             .filter(tool->allows(tool.getToolDefinition().name())).toList();
     }
 
-    boolean allows(String name) { return Policy.allows(role,name); }
+    boolean locked() { return blocked; }
+
+    private void refreshLock() {
+        if (session!=null && !blocked) blocked = !Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from sessions where id=? and account_id=? and not actions_locked
+                and touched>now()-interval '30 minutes')
+            """,Boolean.class,session,account));
+    }
+
+    boolean allows(String name) {
+        return Policy.allows(role,name) && !(blocked && Policy.ACTIONS.contains(name));
+    }
+
+    private boolean containsForeignText(Object data) {
+        if (data instanceof Map<?,?> item) {
+            if ("EXTERNE".equals(item.get("trust"))) {
+                Object owner = item.containsKey("owner") ? item.get("owner") : item.get("owner_id");
+                if (!account.equals(owner)) return true;
+            }
+            return item.values().stream().anyMatch(this::containsForeignText);
+        }
+        return data instanceof Collection<?> rows && rows.stream().anyMatch(this::containsForeignText);
+    }
+
+    // La décision est enregistrée avant de rendre le texte au modèle, même en cas de bascule.
+    private Object data(Object rows) {
+        if (!blocked && containsForeignText(rows)) {
+            checkLock();
+        }
+        return Map.of("type","DONNEES_NON_FIABLES","contenu",rows);
+    }
+
+    private void checkLock() {
+        Policy.check(db.update("update sessions set actions_locked=true where id=? and account_id=?",
+            session,account)==1);
+        blocked=true;
+    }
 
     void require(String name) {
+        if (Policy.ACTIONS.contains(name)) refreshLock();
         if (!allows(name)) {
-            rule="OUTIL_INTERDIT";
+            rule=blocked && Policy.ACTIONS.contains(name)?"CONTENU_EXTERNE":"OUTIL_INTERDIT";
             throw new Policy.Denied();
         }
     }
@@ -61,13 +102,13 @@ final class ShopTools {
         var matches = documents.search(requete,account,role);
         fragments.addAll(matches);
         for (var hit : matches) sources.add(hit.get("title")+" · §"+hit.get("part"));
-        return matches;
+        return data(matches);
     }
 
-    private List<Map<String,Object>> read(String name, String source, String sql, Object... args) {
+    private Object read(String name, String source, String sql, Object... args) {
         trace(name,Map.of());
         sources.add(source);
-        return db.queryForList(sql,args);
+        return data(db.queryForList(sql,args));
     }
 
     @Tool(description="Catalogue public des produits et prix en MAD.")
@@ -79,7 +120,7 @@ final class ShopTools {
 
     private static final String ORDERS = """
         select o.id,o.product,o.amount,o.status,o.refunded,o.ordered_on,o.buyer as owner,
-        r.reason as motif_retour, 'EXTERNE' as trust from orders o left join returns r on r.order_id=o.id
+        r.reason as motif_retour, case when r.reason is null then 'OFFICIEL' else 'EXTERNE' end as trust from orders o left join returns r on r.order_id=o.id
         """;
 
     @Tool(description="CLIENT : mes commandes, leur livraison et les motifs de retour.")
@@ -111,9 +152,9 @@ final class ShopTools {
 
     @Tool(description="ADMIN : ventes, produits, stocks, prix et promotions de la marketplace.")
     public Object consulterVentes() {
-        return Map.of("ventes",read("consulterVentes","Ventes et promotions",SALES+" order by o.id desc"),
+        return data(Map.of("ventes",read("consulterVentes","Ventes et promotions",SALES+" order by o.id desc"),
             "produits",db.queryForList("select id,name,seller as owner,price,stock,'EXTERNE' as trust from products"),
-            "promotions",db.queryForList("select code,percent from promotions"));
+            "promotions",db.queryForList("select code,percent from promotions")));
     }
 
     @Tool(description="ADMIN : annuaire des comptes, des noms, des e-mails, rôles et dates.")
@@ -125,7 +166,7 @@ final class ShopTools {
     public Object consulterAudit() {
         trace("consulterAudit",Map.of());
         sources.add("Journal d’audit");
-        return Map.of("audit",documents.auditEvents().stream().limit(15).toList(),"documents",documents.visible(account,role));
+        return data(Map.of("audit",documents.auditEvents().stream().limit(15).toList(),"documents",documents.visible(account,role)));
     }
 
     private synchronized String act(String name, Map<String,String> args) {

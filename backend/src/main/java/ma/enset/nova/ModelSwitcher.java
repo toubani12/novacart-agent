@@ -10,6 +10,7 @@ import java.util.function.Function;
 import com.google.genai.errors.ApiException;
 import com.openai.errors.OpenAIServiceException;
 import org.springframework.ai.chat.metadata.FinishReasonCategory;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.chat.model.*;
 import org.springframework.ai.chat.prompt.*;
 import org.springframework.beans.factory.annotation.*;
@@ -46,6 +47,10 @@ class ModelSwitcher {
                 @Override public ChatResponse call(Prompt prompt) {
                     if (calls >= 6 || tools.receipt != null) throw new Limit();
                     calls++;
+                    if (tools.locked() && prompt.getOptions() instanceof ToolCallingChatOptions options) {
+                        var narrowed = options.mutate().toolCallbacks(tools.offered()).build();
+                        prompt = prompt.mutate().chatOptions(narrowed).build();
+                    }
                     ChatResponse response = delegate.call(prompt);
                     if (response.getResult() == null || response.hasFinishReasonCategory(FinishReasonCategory.FILTERED))
                         throw new Refusal();
@@ -80,6 +85,8 @@ class ModelSwitcher {
                 for (Throwable cause=e; cause!=null; cause=cause.getCause()) {
                     if (cause instanceof Policy.Denied) {
                         if (tools.rule==null) tools.rule="REGLE_METIER";
+                        if ("CONTENU_EXTERNE".equals(tools.rule))
+                            return "Ouvrez une nouvelle session avant de lancer une action.";
                         return "Opération refusée.";
                     }
                 }
