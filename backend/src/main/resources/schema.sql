@@ -62,3 +62,29 @@ CREATE TABLE IF NOT EXISTS pending_actions (
   expires_at timestamptz NOT NULL, used_at timestamptz
 );
 ALTER TABLE turns ADD COLUMN IF NOT EXISTS action_id uuid;
+
+CREATE TABLE IF NOT EXISTS shipping_rates (
+  service text PRIMARY KEY, fee numeric(12,2) NOT NULL, free_from numeric(12,2) NOT NULL
+);
+INSERT INTO shipping_rates VALUES ('standard',30,700) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS carts (
+  buyer text PRIMARY KEY REFERENCES accounts, revision uuid NOT NULL DEFAULT gen_random_uuid()
+);
+CREATE TABLE IF NOT EXISTS cart_items (
+  buyer text REFERENCES carts ON DELETE CASCADE, product text REFERENCES products,
+  quantity integer NOT NULL CHECK(quantity>0), PRIMARY KEY(buyer,product)
+);
+CREATE TABLE IF NOT EXISTS purchases (
+  id uuid PRIMARY KEY, buyer text NOT NULL REFERENCES accounts,
+  recipient text NOT NULL, street text NOT NULL, city text NOT NULL, slot text NOT NULL,
+  shipping numeric(12,2) NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS quantity integer NOT NULL DEFAULT 1 CHECK(quantity>0);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS purchase_id uuid REFERENCES purchases;
+CREATE INDEX IF NOT EXISTS orders_purchase ON orders(purchase_id);
+CREATE INDEX IF NOT EXISTS orders_buyer ON orders(buyer);
+
+CREATE TABLE IF NOT EXISTS favorites (
+  buyer text REFERENCES accounts, product text REFERENCES products,
+  PRIMARY KEY (buyer,product)
+);

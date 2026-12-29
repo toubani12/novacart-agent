@@ -589,6 +589,169 @@ class IntegrationTest {
         assertEquals(25,db.queryForObject("select refunded from orders where id='NC-1005'",Integer.class));
     }
 
+    @Nested class Boutique {
+        @BeforeEach void prepare() throws Exception {
+            db.update("insert into products values ('T1','V1','Casque test',120,4),('T2','V2','Second',250,1)");
+            login("badr","CLIENT");
+        }
+
+        @AfterEach void clean() {
+            db.update("delete from favorites");
+            db.update("delete from cart_items");
+            db.update("delete from returns where order_id in (select id from orders where purchase_id is not null)");
+            db.update("delete from orders where purchase_id is not null");
+            db.update("delete from purchases");
+            db.update("delete from products where id in ('T1','T2')");
+        }
+
+        ResultActions send(String auth,String path,Object data) throws Exception {
+            return mvc.perform(post("/api/"+path).header("Authorization",auth)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(data)));
+        }
+
+        String put(String id,int qty) throws Exception {
+            var result=send(bearer,"cart",Map.of("product",id,"quantity",qty,"price",1))
+                .andExpect(status().isOk()).andReturn();
+            return body(result).get("revision").asString();
+        }
+
+        Map<String,Object> delivery(String revision) {
+            return Map.of("revision",revision,"recipient","Test","street","Rue du test",
+                "city","Rabat","slot","Matin","total",1,"shipping",0);
+        }
+
+        @Test void pricesAndQuantitiesComeFromTheCartAndDatabase() throws Exception {
+            put("T1",2);
+            var ref=put("T2",1);
+            send(bearer,"checkout",delivery(ref)).andExpect(status().isOk());
+            assertEquals(490,db.queryForObject("select sum(amount) from orders where purchase_id::text=?",Integer.class,ref));
+            assertEquals(30,db.queryForObject("select shipping from purchases where id::text=?",Integer.class,ref));
+            assertEquals(2,db.queryForObject("select quantity from orders where product='T1'",Integer.class));
+            assertEquals(0,db.queryForObject("select count(*) from cart_items",Integer.class));
+        }
+
+        @Test void invalidQuantitiesAndShortageRollbackAllLines() throws Exception {
+            for(Object q:new Object[]{0,-1,null,1.5,"2"}) {
+                var payload=new HashMap<String,Object>();
+                payload.put("quantity",q);
+                payload.put("product","T1");
+                send(bearer,"cart",payload).andExpect(status().isBadRequest());
+            }
+            send(bearer,"cart",Map.of("product","T2","quantity",2)).andExpect(status().isConflict());
+            put("T1",2);
+            var ref=put("T2",1);
+            db.update("update products set stock=0 where id='T2'");
+            send(bearer,"checkout",delivery(ref)).andExpect(status().isConflict());
+            assertEquals(4,db.queryForObject("select stock from products where id='T1'",Integer.class));
+            assertEquals(0,db.queryForObject("select count(*) from purchases",Integer.class));
+            assertEquals(2,db.queryForObject("select count(*) from cart_items",Integer.class));
+        }
+
+        @Test void cartsAddressesAndOrdersArePrivate() throws Exception {
+            var ref=put("T1",1);
+            String owner=bearer;
+            login("yanis","CLIENT");
+            mvc.perform(get("/api/cart").header("Authorization",bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines").isEmpty());
+            mvc.perform(get("/api/cart?buyer=C1").header("Authorization",bearer)).andExpect(status().isBadRequest());
+            send(bearer,"cart/remove",Map.of("buyer","C1","product","T1")).andExpect(status().isBadRequest());
+            send(bearer,"checkout",delivery(ref)).andExpect(status().isConflict());
+            send(owner,"checkout",delivery(ref)).andExpect(status().isOk());
+            send(owner,"orders/detail",Map.of("id",ref)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].street").value("Rue du test"));
+            send(bearer,"orders/detail",Map.of("id",ref)).andExpect(status().isForbidden());
+            login("samah","VENDEUR");
+            mvc.perform(get("/api/cart").header("Authorization",bearer)).andExpect(status().isForbidden());
+            send(bearer,"checkout",delivery(ref)).andExpect(status().isForbidden());
+        }
+
+        List<Integer> race(boolean sameClient) throws Exception {
+            String first=put("T2",1), owner=bearer;
+            if(!sameClient) login("yanis","CLIENT");
+            String second=sameClient?first:put("T2",1);
+            var start=new java.util.concurrent.CyclicBarrier(2);
+            try(var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                var a=pool.submit(()->{start.await();return send(owner,"checkout",delivery(first)).andReturn().getResponse().getStatus();});
+                var b=pool.submit(()->{start.await();return send(bearer,"checkout",delivery(second)).andReturn().getResponse().getStatus();});
+                var results=new ArrayList<>(List.of(a.get(),b.get()));
+                Collections.sort(results);
+                assertEquals(1,db.queryForObject("select count(*) from orders where product='T2'",Integer.class));
+                assertEquals(0,db.queryForObject("select stock from products where id='T2'",Integer.class));
+                return results;
+            }
+        }
+
+        @Test void sellerCanOnlyShipOwnLinesInOrderAndBuyerCanReturnOnce() throws Exception {
+            String client=bearer,ref=put("T1",1);
+            send(client,"checkout",delivery(ref)).andExpect(status().isOk());
+            String id=db.queryForObject("select id from orders where purchase_id::text=?",String.class,ref);
+            var request=Map.of("id",id,"reason","Article abîmé");
+            send(client,"orders/return",request).andExpect(status().isForbidden());
+            var ship=Map.of("id",id,"status","En transit");
+            var deliver=Map.of("id",id,"status","Livrée");
+            send(client,"seller/ship",ship).andExpect(status().isForbidden());
+            login("pixel","VENDEUR");
+            send(bearer,"seller/ship",ship).andExpect(status().isForbidden());
+            send(bearer,"seller/products",Map.of("id","T1","price","100","stock",0)).andExpect(status().isForbidden());
+            login("samah","VENDEUR");
+            send(bearer,"seller/products",Map.of("id","T1","price","100","stock",-1)).andExpect(status().isForbidden());
+            assertEquals(120,db.queryForObject("select price from products where id='T1'",Integer.class));
+            send(bearer,"seller/ship",deliver).andExpect(status().isForbidden());
+            send(bearer,"seller/ship",ship).andExpect(status().isOk());
+            send(bearer,"seller/ship",deliver).andExpect(status().isOk());
+            login("yanis","CLIENT");
+            send(bearer,"orders/return",request).andExpect(status().isForbidden());
+            send(client,"orders/return",request).andExpect(status().isOk());
+            send(client,"orders/return",request).andExpect(status().isForbidden());
+        }
+
+        @Test void favoritesAndDashboardStayScoped() throws Exception {
+            send(bearer,"favorites",Map.of("product","T1","saved",true)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value("T1"));
+            login("yanis","CLIENT");
+            mvc.perform(get("/api/favorites").header("Authorization",bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+            mvc.perform(get("/api/dashboard").header("Authorization",bearer)).andExpect(status().isForbidden());
+            login("maroua","ADMIN");
+            mvc.perform(get("/api/dashboard").header("Authorization",bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.low").isArray());
+            mvc.perform(get("/api/seller/sales").header("Authorization",bearer)).andExpect(status().isForbidden());
+        }
+
+        @Test void nullCharactersRejectedOnShopRoutes() throws Exception {
+            String nul="T1\0";
+            var ref=put("T1",1);
+            for (var entry:Map.<String,Object>of(
+                    "cart",Map.of("product",nul,"quantity",1),
+                    "cart/remove",Map.of("product",nul),
+                    "favorites",Map.of("product",nul,"saved",true),
+                    "orders/detail",Map.of("id",nul),
+                    "orders/return",Map.of("id","NC-1001","reason",nul)).entrySet())
+                send(bearer,entry.getKey(),entry.getValue()).andExpect(status().isBadRequest());
+            for (String field:List.of("revision","recipient","street","city","slot")) {
+                var payload=delivery(ref);
+                payload=new HashMap<>(payload);
+                payload.put(field,payload.get(field)+"\0");
+                send(bearer,"checkout",payload).andExpect(status().isBadRequest());
+            }
+            assertEquals(0,db.queryForObject("select count(*) from purchases",Integer.class));
+            login("samah","VENDEUR");
+            for (var payload:List.of(Map.of("id",nul,"stock",1),Map.of("id","T1","price","1\0")))
+                send(bearer,"seller/products",payload).andExpect(status().isBadRequest());
+            for (var payload:List.of(Map.of("id",nul,"status","En transit"),Map.of("id","NC-1001","status","Livrée\0")))
+                send(bearer,"seller/ship",payload).andExpect(status().isBadRequest());
+        }
+
+        @Test void doubleClickReplaysOneReceipt() throws Exception {
+            assertEquals(List.of(200,200),race(true));
+        }
+
+        @Test void lastItemGoesToOneBuyer() throws Exception {
+            assertEquals(List.of(200,409),race(false));
+            assertEquals(1,db.queryForObject("select count(*) from cart_items",Integer.class));
+        }
+    }
+
     private static final String PROXY=UUID.randomUUID().toString();
 
     ResultActions attempt(String client,String secret,String email,String password) throws Exception {

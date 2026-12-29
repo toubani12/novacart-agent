@@ -7,7 +7,7 @@ export function Mark({size=38}:{size?:number}) {
 }
 
 export function Brand() {
-  return <div className="brand"><Mark/>NovaCart<span>Agent</span></div>
+  return <div className="brand"><Mark/>NovaCart</div>
 }
 
 export function Artwork() {

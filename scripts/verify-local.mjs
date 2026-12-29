@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 
 const config = parseEnv(readFileSync(new URL("../.env", import.meta.url), "utf8"));
-const origin = "http://127.0.0.1:3018/api/";
+const origin = "http://127.0.0.1:3019/api/";
 
 async function verify(role, account) {
   let cookie = "";
@@ -19,7 +19,7 @@ async function verify(role, account) {
     if (path === "auth/login") {
       const header = response.headers.get("set-cookie") ?? "";
       cookie = header.split(";")[0];
-      if (!cookie.startsWith("__Host-nova-v3=") ||
+      if (!cookie.startsWith("__Host-nova-boutique=") ||
           !["Secure", "HttpOnly", "SameSite=Strict"].every(flag => header.includes(flag))) {
         throw new Error("Attributs du cookie incorrects");
       }

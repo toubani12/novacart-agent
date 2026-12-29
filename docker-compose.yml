@@ -1,13 +1,13 @@
-name: novacart-v3
+name: novacart-boutique
 services:
   db:
     image: pgvector/pgvector:pg16@sha256:00ba258a66dac104fd5171074a0084462a64a1369d8513f3d0a634e2f24d15bc
     environment:
-      POSTGRES_DB: novacart_v3
+      POSTGRES_DB: novacart_boutique
       POSTGRES_USER: novacart
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD requis}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U novacart -d novacart_v3"]
+      test: ["CMD-SHELL", "pg_isready -U novacart -d novacart_boutique"]
       interval: 3s
       timeout: 3s
       retries: 30
@@ -22,9 +22,8 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: local
-      SERVER_PORT: 8188
+      DB_URL: jdbc:postgresql://db:5432/novacart_boutique
       PROXY_SECRET: ${PROXY_SECRET:?}
-      DB_URL: jdbc:postgresql://db:5432/novacart_v3
       DB_PASSWORD: ${DB_PASSWORD:?}
       DEMO_PASSWORD_CLIENT: ${DEMO_PASSWORD_CLIENT:?}
       DEMO_PASSWORD_VENDEUR: ${DEMO_PASSWORD_VENDEUR:?}
@@ -36,20 +35,21 @@ services:
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-nvidia/nemotron-3.5-lightning:free}
       LAB_MODE: ${LAB_MODE:-false}
     healthcheck:
-      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8188/actuator/health"]
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8187/actuator/health"]
       start_period: 5m
       interval: 5s
       timeout: 4s
       retries: 30
     ports:
-      - "127.0.0.1:8188:8188"
+      - "127.0.0.1:8189:8187"
   frontend:
     build: ./frontend
     depends_on:
       backend:
         condition: service_healthy
     environment:
-      API_URL: http://backend:8188
+      API_URL: http://backend:8187
+      NOVA_COOKIE: __Host-nova-boutique
       PROXY_SECRET: ${PROXY_SECRET:?}
       HOSTNAME: 0.0.0.0
     healthcheck:
@@ -59,6 +59,6 @@ services:
       timeout: 6s
       retries: 12
     ports:
-      - "127.0.0.1:3018:3000"
+      - "127.0.0.1:3019:3000"
 volumes:
   pgdata:

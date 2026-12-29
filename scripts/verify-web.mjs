@@ -5,7 +5,7 @@ import {createRequire} from "node:module";
 const requireFrontend=createRequire(new URL("../frontend/package.json",import.meta.url));
 const {parse}=requireFrontend("next/dist/compiled/node-html-parser");
 
-const base = process.env.NOVA_TEST_ORIGIN ?? "http://127.0.0.1:3018";
+const base = process.env.NOVA_TEST_ORIGIN ?? "http://127.0.0.1:3019";
 async function page() {
   const res = await fetch(base);
   assert.equal(res.status,200);
