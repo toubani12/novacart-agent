@@ -49,13 +49,13 @@ class Security implements WebMvcConfigurer {
                 OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
         };
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-            JwtValidators.createDefaultWithIssuer("novacart"), active));
+            JwtValidators.createDefaultWithIssuer("novacart-v2"), active));
         return decoder;
     }
 
     @Bean SecurityFilterChain chain(HttpSecurity http) throws Exception {
         // Seul Next.js lit le cookie. Spring reçoit une autorisation Bearer explicite.
-        return http.csrf(c -> c.disable())
+        return http.csrf(c -> c.ignoringRequestMatchers("/api/auth/login"))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a.requestMatchers("/api/auth/login", "/actuator/health").permitAll()
                 .requestMatchers("/api/**").authenticated().anyRequest().denyAll())

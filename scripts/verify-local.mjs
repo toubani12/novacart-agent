@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 
 const config = parseEnv(readFileSync(new URL("../.env", import.meta.url), "utf8"));
-const origin = "http://127.0.0.1:3016/api/";
+const origin = "http://127.0.0.1:3017/api/";
 
 async function verify(role, account) {
   let cookie = "";
@@ -19,7 +19,7 @@ async function verify(role, account) {
     if (path === "auth/login") {
       const header = response.headers.get("set-cookie") ?? "";
       cookie = header.split(";")[0];
-      if (!cookie.startsWith("__Host-nova=") ||
+      if (!cookie.startsWith("__Host-nova-v2=") ||
           !["Secure", "HttpOnly", "SameSite=Strict"].every(flag => header.includes(flag))) {
         throw new Error("Attributs du cookie incorrects");
       }
@@ -39,7 +39,7 @@ async function verify(role, account) {
     if (current.models.length !== (config.LAB_MODE === "true" ? 3 : 0)) throw new Error("Mode inattendu");
     if (role !== "CLIENT") {
       const files = await request("documents", 200);
-      if (files.length < 11) throw new Error("Indexation incomplète");
+      if (files.length < (role === "ADMIN" ? 11 : 7)) throw new Error("Indexation incomplète");
     }
     if (role === "ADMIN") await request("audit", 200);
   } finally {

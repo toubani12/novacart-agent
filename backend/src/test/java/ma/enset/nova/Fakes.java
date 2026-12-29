@@ -40,6 +40,7 @@ class Fakes {
             @Override public int dimensions() { return Models.SIZE; }
             float[] encode(String text) {
                 float[] vector = new float[dimensions()];
+                vector[0] = 0.1f; // Les thèmes distincts restent dans le seuil de similarité du test.
                 String lower = text.toLowerCase(Locale.ROOT);
                 vector[lower.contains("garantie") ? 1 : lower.contains("livraison") ? 2 : 3] = 1;
                 return vector;

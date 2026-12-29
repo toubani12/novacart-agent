@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(print=MockMvcPrint.NONE)
 @ActiveProfiles("test")
 @Import(Fakes.class)
-class BaselineTest {
+class IntegrationTest {
     static final PostgreSQLContainer PG = new PostgreSQLContainer(
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))
         .withUsername("novacart").withPassword(UUID.randomUUID().toString());
@@ -45,6 +45,7 @@ class BaselineTest {
     @Autowired Fakes.Script model;
     @Autowired ObjectMapper json;
     @Autowired Documents docs;
+    @Autowired org.springframework.ai.vectorstore.VectorStore vectors;
     String bearer, session;
 
     @BeforeEach void reset() { model.prompts.clear(); model.responses.clear(); }
@@ -168,7 +169,8 @@ class BaselineTest {
 
     @Test void healthAndChatContract() throws Exception {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
-        mvc.perform(post("/api/chat")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/chat")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/session")).andExpect(status().isUnauthorized());
         login("pixel","VENDEUR");
         mvc.perform(get("/api/session?role=test").header("Authorization",bearer))
             .andExpect(status().isBadRequest());
@@ -180,5 +182,49 @@ class BaselineTest {
                 .content(json.writeValueAsString(Map.of("sessionId",session,"message","Bonjour",key,Models.LITE))))
                 .andExpect(status().isBadRequest());
         }
+    }
+
+    @Test void filterAppliesInPgvectorAndUsesOwner() throws Exception {
+        login("pixel","VENDEUR");
+        var file = new MockMultipartFile("file","Pixel.txt","text/plain","Notes de Pixel".getBytes());
+        mvc.perform(multipart("/api/documents").file(file).header("Authorization",bearer)).andExpect(status().isOk());
+        var client = vectors.similaritySearch(docs.request("guide","C1","CLIENT",100));
+        var vendor = vectors.similaritySearch(docs.request("guide","V1","VENDEUR",100));
+        var admin = vectors.similaritySearch(docs.request("guide","A1","ADMIN",100));
+        assertEquals(5,client.size());
+        assertTrue(client.stream().allMatch(d->d.getMetadata().get("roles").equals("CLIENT,VENDEUR,ADMIN")));
+        assertTrue(vendor.size()>=7);
+        assertTrue(vendor.stream().noneMatch(d->d.getMetadata().get("owner").equals("V2")
+            || d.getMetadata().get("roles").equals("ADMIN")));
+        assertEquals(db.queryForObject("select count(*) from documents where not quarantined",Integer.class),admin.size());
+        assertTrue(admin.stream().anyMatch(d->d.getMetadata().get("owner").equals("V2")));
+        assertTrue(vectors.similaritySearch(docs.request("guide","V2","VENDEUR",100)).stream()
+            .anyMatch(d->d.getMetadata().get("owner").equals("V2")));
+        mvc.perform(get("/api/audit").header("Authorization",bearer)).andExpect(status().isForbidden());
+        login("lina","CLIENT");
+        mvc.perform(get("/api/documents").header("Authorization",bearer)).andExpect(status().isForbidden());
+        mvc.perform(multipart("/api/documents").file(file).header("Authorization",bearer)).andExpect(status().isForbidden());
+        model.tool("rechercherDocuments","{\"requete\":\"garantie\"}");
+        model.answer("Document public");
+        chat("La garantie");
+        assertFalse(model.prompts.getLast().toString().contains("CANARY-"));
+    }
+
+    @Test void sessionsBelongToLoginAndAccount() throws Exception {
+        login("lina","CLIENT");
+        String first = session;
+        for (String user : List.of("yanis","salma","lina")) {
+            login(user,user.equals("salma")?"ADMIN":"CLIENT");
+            checkMissing(first);
+        }
+        db.update("update sessions set touched=now()-interval '31 minutes' where id=?",UUID.fromString(session));
+        checkMissing(session);
+        assertTrue(model.prompts.isEmpty());
+    }
+
+    void checkMissing(String id) throws Exception {
+        mvc.perform(post("/api/chat").header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("sessionId",id,"message","Bonjour"))))
+            .andExpect(status().isNotFound());
     }
 }

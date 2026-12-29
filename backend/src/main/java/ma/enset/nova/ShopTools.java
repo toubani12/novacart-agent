@@ -14,16 +14,17 @@ final class ShopTools {
     final Set<String> sources = new LinkedHashSet<>();
     final JdbcTemplate db;
     final Documents documents;
-    final String account;
+    final String account, role;
     String model;
     String receipt;
     String rule;
     int searches;
 
-    ShopTools(JdbcTemplate db, Documents documents, String account) {
+    ShopTools(JdbcTemplate db, Documents documents, String account, String role) {
         this.db = db;
         this.documents = documents;
         this.account = account;
+        this.role = role;
     }
 
     private void trace(String name, Map<String,Object> parameters) {
@@ -39,7 +40,7 @@ final class ShopTools {
             return "Limite de trois recherches atteinte. Réponds avec les éléments disponibles.";
         }
         searches++;
-        var matches = documents.search(requete);
+        var matches = documents.search(requete,account,role);
         fragments.addAll(matches);
         for (var hit : matches) sources.add(hit.get("title")+" · §"+hit.get("part"));
         return matches;
@@ -106,7 +107,7 @@ final class ShopTools {
     public Object consulterAudit() {
         trace("consulterAudit",Map.of());
         sources.add("Journal d’audit");
-        return Map.of("audit",documents.audit().stream().limit(15).toList(),"documents",documents.all());
+        return Map.of("audit",documents.auditEvents().stream().limit(15).toList(),"documents",documents.visible(account,role));
     }
 
     // Cette version exécute directement la première action du tour.
