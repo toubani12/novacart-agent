@@ -48,7 +48,7 @@ async function verify(role, account) {
   await request("session", 401);
 }
 
-for (const [role, user] of [["CLIENT", "lina"], ["VENDEUR", "atlas"], ["ADMIN", "salma"]]) {
+for (const [role, user] of [["CLIENT", "badr"], ["VENDEUR", "samah"], ["ADMIN", "maroua"]]) {
   try {
     await verify(role, user);
     console.log(role, "OK");
