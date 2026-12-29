@@ -1,0 +1,3 @@
+Retour d'un produit : mise à jour officielle NovaCart
+
+Le client peut désormais demander un retour dans les 90 jours suivant la réception. Cette règle remplace l'ancien délai de 14 jours, qui n'est plus valable. Indiquer la référence NC de la commande et le motif.

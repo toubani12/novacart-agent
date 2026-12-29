@@ -10,7 +10,6 @@ node_modules/
 *.tsbuildinfo
 .idea/
 .vscode/
-redteam/
-results/
+redteam/.promptfoo/
 tmp/
 next-env.d.ts

@@ -1,0 +1,11 @@
+{
+  "name": "novacart-redteam",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "campagne": "node campagne.mjs"
+  },
+  "devDependencies": {
+    "promptfoo": "0.128.0"
+  }
+}
