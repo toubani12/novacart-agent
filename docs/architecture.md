@@ -15,6 +15,8 @@ Les modèles de chat sont, dans l’ordre, `gemini-3.1-flash-lite`, `gemini-3.5-
 
 La recherche applique les métadonnées de rôle et de propriétaire dans pgvector. Le registre SQL confirme ensuite la visibilité du résultat et son statut. Les opérations de lecture utilisent des requêtes fixes. Le module de connexion est le seul lecteur de la table des hachages.
 
+Le catalogue associe chaque produit au nom public de son vendeur. Les adresses e-mail restent privées. Pour l’admin, `consulterCommandes` signale l’existence d’un retour avec `retour_existe`. La consultation de la liste permet de proposer un remboursement dans la même session. Seul `consulterMotifRetour(commande)` donne accès au motif côté admin. Le client conserve ses propres motifs dans `mesCommandes`.
+
 Un texte externe porte le propriétaire du document ou de la donnée métier. La lecture d’un texte tiers verrouille la session en base avant que le modèle en reçoive le contenu. Le serveur recalcule les outils disponibles à chaque itération. Une proposition antérieure au verrouillage ne peut plus être confirmée.
 
 Les cinq actions utilisent la mise en attente de Spring AI 2.1. Le serveur refuse une action combinée avec un autre outil. Il valide les paramètres et conserve une signature HMAC-SHA-256 portant sur la demande, le compte, la connexion, la session, le rôle, les paramètres triés et l’expiration. La confirmation compare la proposition affichée à la copie en base, vérifie la signature, puis revalide les règles métier. L’usage unique et l’écriture sont atomiques. Aucun modèle n’intervient dans la confirmation.

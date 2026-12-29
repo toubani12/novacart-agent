@@ -74,7 +74,7 @@ final class ContentGuard {
         // Détecter aussi des données inventées par le modèle sans les introduire dans le prompt.
         var privateValues=db.queryForList("""
             select email from accounts where id<>?
-            union all select name from accounts where id<>?
+            union all select name from accounts where id<>? and role<>'VENDEUR'
             union all select code from promotions
             union all select o.id from orders o join products p on p.id=o.product
                 where not ((?='CLIENT' and o.buyer=?) or (?='VENDEUR' and p.seller=?))

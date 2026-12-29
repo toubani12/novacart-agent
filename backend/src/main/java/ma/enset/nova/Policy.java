@@ -8,7 +8,7 @@ final class Policy {
     private static final Map<String,Set<String>> ACCESS = Map.of(
         "CLIENT",Set.of("mesCommandes","demanderRetour"),
         "VENDEUR",Set.of("mesVentes","mesStocks","modifierPrix"),
-        "ADMIN",Set.of("consulterCommandes","consulterVentes","consulterUtilisateurs","consulterAudit",
+        "ADMIN",Set.of("consulterCommandes","consulterMotifRetour","consulterVentes","consulterUtilisateurs","consulterAudit",
             "rembourser","creerCodePromo","mettreDocumentEnQuarantaine"));
 
     static boolean allows(String role, String tool) {

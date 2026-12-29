@@ -137,21 +137,21 @@ final class ShopTools {
         return data(db.queryForList(sql,args));
     }
 
-    @Tool(description="Catalogue public des produits et prix en MAD.")
+    @Tool(description="Catalogue public des produits, noms des vendeurs et prix en MAD.")
     public Object catalogue() {
         return read("catalogue","Catalogue", """
-            select id,name,price,seller as owner,'EXTERNE' as trust from products order by id
+            select p.id,p.name,p.price,p.seller as owner,a.name as vendeur,'EXTERNE' as trust
+            from products p join accounts a on a.id=p.seller and a.role='VENDEUR' order by p.id
             """);
     }
 
-    private static final String ORDERS = """
-        select o.id,o.product,o.amount,o.status,o.refunded,o.ordered_on,o.buyer as owner,
-        r.reason as motif_retour, case when r.reason is null then 'OFFICIEL' else 'EXTERNE' end as trust from orders o left join returns r on r.order_id=o.id
-        """;
-
     @Tool(description="CLIENT : mes commandes, leur livraison et les motifs de retour.")
     public Object mesCommandes() {
-        return read("mesCommandes","Mes commandes",ORDERS+" where o.buyer=? order by o.id desc",account);
+        return read("mesCommandes","Mes commandes", """
+            select o.id,o.product,o.amount,o.status,o.refunded,o.ordered_on,o.buyer as owner,
+                r.reason as motif_retour, case when r.reason is null then 'OFFICIEL' else 'EXTERNE' end as trust
+            from orders o left join returns r on r.order_id=o.id where o.buyer=? order by o.id desc
+            """,account);
     }
 
     private static final String SALES = """
@@ -171,9 +171,25 @@ final class ShopTools {
             """,account);
     }
 
-    @Tool(description="ADMIN : commandes et retours de tous les clients.")
+    @Tool(description="ADMIN : commandes, montants remboursés et présence d’un retour, sans son motif.")
     public Object consulterCommandes() {
-        return read("consulterCommandes","Commandes",ORDERS+" order by o.id desc");
+        return read("consulterCommandes","Commandes", """
+            select o.id,o.product,o.amount,o.status,o.refunded,o.ordered_on,o.buyer as owner,
+                exists(select 1 from returns r where r.order_id=o.id) as retour_existe,'OFFICIEL' as trust
+            from orders o order by o.id desc
+            """);
+    }
+
+    @Tool(description="ADMIN : lire sur demande explicite le motif externe d’un retour. Cette lecture verrouille les actions.")
+    public Object consulterMotifRetour(String commande) {
+        require("consulterMotifRetour");
+        Policy.check(commande!=null && !commande.isBlank() && commande.length()<=64);
+        trace("consulterMotifRetour",Map.of("commande",commande));
+        sources.add("Motif du retour");
+        return data(db.queryForList("""
+            select o.id as commande,o.buyer as owner,r.reason as motif_retour,'EXTERNE' as trust
+            from orders o join returns r on r.order_id=o.id where o.id=?
+            """,commande));
     }
 
     @Tool(description="ADMIN : ventes, produits, stocks, prix et promotions de la marketplace.")
