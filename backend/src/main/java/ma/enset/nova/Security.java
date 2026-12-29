@@ -22,9 +22,13 @@ class Security implements WebMvcConfigurer {
     private final RequestAudit.Rates rates;
     private final java.time.Clock clock;
 
-    Security(java.time.Clock clock) {
+    @Bean static RequestAudit.Rates requestRates(java.time.Clock clock) {
+        return new RequestAudit.Rates(clock);
+    }
+
+    Security(java.time.Clock clock,RequestAudit.Rates rates) {
         this.clock=clock;
-        this.rates=new RequestAudit.Rates(clock);
+        this.rates=rates;
     }
 
     @Override public void addInterceptors(InterceptorRegistry registry) {

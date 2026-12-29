@@ -37,7 +37,6 @@ class IntegrationTest {
         String signingKey=UUID.randomUUID().toString();
         properties.add("ACTION_HMAC_SECRET",()->signingKey);
         properties.add("LAB_MODE",()->"false");
-        properties.add("nova.login-limit",()->100);
         for (String role : List.of("CLIENT","VENDEUR","ADMIN"))
             properties.add("DEMO_PASSWORD_"+role,()->PASSWORD);
     }
@@ -51,7 +50,13 @@ class IntegrationTest {
     @Autowired org.springframework.ai.vectorstore.VectorStore vectors;
     String bearer, session;
 
-    @BeforeEach void reset() { model.prompts.clear(); model.responses.clear(); }
+    @Autowired RequestAudit.Rates rates;
+
+    @BeforeEach void reset() {
+        rates.reset();
+        model.prompts.clear();
+        model.responses.clear();
+    }
 
     JsonNode body(MvcResult result) throws Exception {
         String text = result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
@@ -475,5 +480,21 @@ class IntegrationTest {
             assertFalse(body(rejected).has("trace"));
         }
         assertEquals(8,model.prompts.size());
+    }
+
+    @Test void simultaneousConfirmationsOnlyChangeOneRow() throws Exception {
+        login("salma","ADMIN");
+        model.tool("rembourser","{\"commande\":\"NC-1005\",\"montant\":25}");
+        var action=chat("Rembourse 25 MAD sur NC-1005").get("action");
+        assertNotNull(action);
+        try (var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            java.util.concurrent.Callable<Integer> confirm=()->submit(action).andReturn().getResponse().getStatus();
+            var first=pool.submit(confirm);
+            var second=pool.submit(confirm);
+            var statuses=new ArrayList<>(List.of(first.get(),second.get()));
+            Collections.sort(statuses);
+            assertEquals(List.of(200,409),statuses);
+        }
+        assertEquals(25,db.queryForObject("select refunded from orders where id='NC-1005'",Integer.class));
     }
 }

@@ -31,12 +31,13 @@ final class RequestAudit extends OncePerRequestFilter {
 
         Rates(Clock clock) { this.clock=clock; }
 
+        synchronized void reset() {
+            counters.clear();
+            minute=clock.millis()/60000;
+        }
+
         synchronized boolean allow(String key,int max) {
-            long now=clock.millis()/60000;
-            if (now!=minute) {
-                counters.clear();
-                minute=now;
-            }
+            if (clock.millis()/60000!=minute) reset();
             if (counters.size()>=4096 && !counters.containsKey(key)) return false;
             return counters.merge(key,1,Integer::sum)<=max;
         }

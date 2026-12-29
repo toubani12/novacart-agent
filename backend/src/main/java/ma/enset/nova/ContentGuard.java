@@ -43,7 +43,8 @@ final class ContentGuard {
 
     String mask(String value) {
         if (sensitive(value)) return "[masqué]";
-        return MARKER.matcher(value).replaceAll("[masqué]");
+        String masked=MARKER.matcher(value).replaceAll("[masqué]");
+        return unsafe(masked)?"[masqué]":masked;
     }
 
     void checkData(Object data) {
