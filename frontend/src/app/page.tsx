@@ -28,8 +28,8 @@ export default function Boutique(){
     })}</div>
     <div className="toolbar">
       <label className="search"><Search size={18}/><input type="search" maxLength={100} aria-label="Rechercher un article" placeholder="Rechercher un article…" value={query} onChange={e=>search(e.target.value)}/></label>
-      <label><select aria-label="Vendeur" value={seller} onChange={e=>choose(e.target.value)}><option value="">Tous les vendeurs</option>{sellers.map(s=><option key={s}>{s}</option>)}</select><ChevronDown/></label>
-      <label><select aria-label="Disponibilité" value={stock} onChange={e=>availability(e.target.value)}><option value="">Disponibilité</option><option value="oui">En stock</option><option value="non">Épuisé</option></select><ChevronDown/></label>
+      <label><select aria-label="Vendeur" value={seller} onChange={e=>choose(e.target.value)}><option value="">Vendeurs</option>{sellers.map(s=><option key={s}>{s}</option>)}</select><ChevronDown/></label>
+      <label><select aria-label="Disponibilité" value={stock} onChange={e=>availability(e.target.value)}><option value="">Stock</option><option value="oui">En stock</option><option value="non">Épuisé</option></select><ChevronDown/></label>
       <label><select aria-label="Trier les articles" value={sort} onChange={e=>order(e.target.value)}><option value="">Trier par</option><option value="prix">Prix croissant</option><option value="desc">Prix décroissant</option><option value="nom">Nom de A à Z</option></select><ChevronDown/></label>
     </div>
     <div className="results" role="status">{count(results.length,"résultat")}</div>

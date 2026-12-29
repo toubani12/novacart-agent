@@ -1,11 +1,12 @@
 "use client";
 import {createContext,useContext,useEffect,useState,ReactNode,useCallback} from "react";
 import Link from "next/link";
-import {usePathname} from "next/navigation";
+import {usePathname,useRouter} from "next/navigation";
 import {Heart,Package,ChartColumn,Boxes,Truck,BookOpen,History,LogOut,ShoppingBag,MessageSquareText,Store} from "lucide-react";
 import {api,describe,labels,User} from "./api";
 import {Product} from "./catalog";
 import {Brand} from "./Brand";
+import {Conversation} from "./Assistant";
 import {CartProvider} from "./CartState";
 import {CartButton} from "./Cart";
 import {FavoritesProvider} from "./Favorites";
@@ -20,16 +21,17 @@ export function useShop(){
 }
 
 export function Shop({children,connected}:{children:ReactNode;connected:boolean}){
+  const router=useRouter();
   const [user,setUser]=useState<User|null|undefined>(connected?undefined:null);
   useEffect(()=>{
-    const reset=()=>setUser(null);
+    const reset=()=>{setUser(null);router.replace("/")};
     window.addEventListener("signed-out",reset);
     if(connected) api<User>("session").then(setUser).catch(reset);
     return ()=>window.removeEventListener("signed-out",reset);
-  },[connected]);
+  },[connected,router]);
   if(user===undefined)return <Skeleton/>;
   if(!user)return <Login connected={setUser}/>;
-  return <Workspace user={user} exit={()=>setUser(null)}>{children}</Workspace>;
+  return <Workspace user={user} exit={()=>{setUser(null);router.replace("/")}}>{children}</Workspace>;
 }
 
 export function Skeleton(){
@@ -66,7 +68,7 @@ function Workspace({children,user,exit}:{children:ReactNode;user:User;exit:()=>v
   const active=nav.find(n=>n.href===(path.startsWith("/produit/")?"/":path.startsWith("/commandes/")?"/commandes":path))||(user.role==="CLIENT"&&path==="/commande"?{href:"/commande",title:"Commande"}:null);
   return <CartProvider enabled={user.role==="CLIENT"} reload={reload}>
   <FavoritesProvider><StoreContext.Provider value={{user,products:products??[],reload}}>
-  <div className="workspace">
+  <Conversation><div className="workspace">
     <aside><Link href="/"><Brand/></Link>
       <nav aria-label="Menu principal">{nav.map(({href,title,icon:Icon})=>
         <Link key={href} href={href} aria-current={active?.href===href?"page":undefined}><Icon size={20}/><span className="wide">{title}</span><span className="compact">{compact[href]??title}</span></Link>)}</nav>
@@ -78,11 +80,11 @@ function Workspace({children,user,exit}:{children:ReactNode;user:User;exit:()=>v
     </aside>
     <main className="main">
       <header><div className="inline"><h1>{active?.title??"Boutique"}</h1>
-        <span className="pill"><i/> Démo locale</span></div><CartButton/></header>
+        <span className="pill"><i/> Démonstration</span></div><CartButton/></header>
       {error&&<p role="alert">{error} <button onClick={()=>{setError("");reload()}}>Réessayer</button></p>}
       {!active?<div className="empty"><Link href="/">Revenir à la boutique</Link></div>
         :!products?<Skeleton/>:children}
     </main>
   </div>
-  </StoreContext.Provider></FavoritesProvider></CartProvider>;
+  </Conversation></StoreContext.Provider></FavoritesProvider></CartProvider>;
 }

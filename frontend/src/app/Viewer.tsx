@@ -13,6 +13,7 @@ export function Viewer({product:p}:{product:Product}){
     const el=canvas.current!;
     const lifetime=new AbortController();
     const motion=matchMedia("(prefers-reduced-motion: reduce)");
+    el.addEventListener("webglcontextlost",()=>setControls(undefined),{signal:lifetime.signal});
     const observer=new IntersectionObserver(async ([entry])=>{
       if(!entry.isIntersecting)return;
       observer.disconnect();

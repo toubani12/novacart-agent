@@ -1,3 +1,4 @@
+@import "./style.css";
 :root{--blue:#2450e8;--muted:#56647d;--light:#f6f7fe;--line:#dfe4f3;--rail:230px;--pad:clamp(20px,3vw,42px)}
 a{color:inherit;text-decoration:none}
 :focus-visible{outline:3px solid #3862ef;outline-offset:3px}
@@ -121,7 +122,7 @@ body:has(dialog[open]){overflow:hidden}
 .form input,.form select{display:block;margin-top:7px;padding:11px 14px;border:1px solid #bdc9df;border-radius:10px;width:100%;font-weight:500;font-size:16px}
 @media(max-width:980px){.toast{bottom:92px}.basket{display:block}.cartButton{padding:8px 12px}}
 @media(max-width:580px){
- .cartButton span{display:none}.cartButton{gap:6px}
+ .cartButton span{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}.cartButton{gap:6px}
  .drawer,.totals,.form{padding:14px}
  .basketLine{grid-template-columns:65px 1fr auto;padding:10px;font-size:13px;gap:9px}
  .basketLine .preview{height:62px}
@@ -195,4 +196,50 @@ a.record:hover{border-color:var(--blue)}
  .order{padding:4px 14px 16px}.tracking li{font-size:12px}
  .edit input{width:100%}.edit label{width:calc(50% - 6px)}.edit button{width:100%}
  nav a{font-size:10px;letter-spacing:-.04em}.stack{gap:12px}
+}
+.floating{position:fixed;bottom:24px;right:22px;z-index:6;width:56px;height:56px;border-radius:50%;background:var(--blue);color:white;box-shadow:0 6px 22px #153bbb45;border:3px solid white;transition:transform .18s}
+.floating:hover{transform:translateY(-3px)}
+.chatBar{padding:14px 4% 2px;font-size:13px;color:var(--blue);font-weight:700}
+.chatBar .fresh{margin:0 0 0 auto}
+.drawer:has(.chat){display:flex;flex-direction:column;background:white}
+.drawer .chat{height:auto;min-height:0;flex:1}
+.drawer:has(.chat)>.line:first-child{margin:0}
+.drawer .chatBar{padding:10px 0}
+.drawer .thread,.drawer .composer{width:100%}
+.drawer .composer{padding-bottom:0}
+.drawer .welcome h1{font-size:28px}
+.drawer .welcome p{font-size:15px}
+.drawer .suggestions{grid-template-columns:1fr;gap:9px;margin-top:25px}
+.drawer .suggestions button{flex-direction:row;gap:10px;padding:14px 35px 14px 12px;font-size:13px}
+.drawer .badge{width:54px;height:54px;margin-bottom:18px}
+.match{max-width:330px;padding:12px;margin:8px 0 15px;display:grid;gap:8px;line-height:1.5}
+.match .add{font-size:13px;padding:9px}
+.match .inline{overflow-wrap:anywhere;font-size:14px}
+.match img{width:63px;height:auto}
+.match small[role=status]{color:#1b49c7}
+.refs span{overflow-wrap:anywhere;max-width:100%}
+@media(max-width:980px){
+ .workspace:has(+.floating) nav{padding-right:68px}
+ .workspace:has(+.floating) nav a[href="/assistant"]{display:none}
+ .floating{bottom:calc(7px + env(safe-area-inset-bottom));width:49px;height:49px;right:10px;border-width:2px}
+}
+@media(max-width:580px){
+ .match{padding:9px}.match .inline{gap:8px}.match img{width:49px}
+ .chatBar .fresh{padding:9px 11px;font-size:12px}
+ .drawer .response{display:block}.drawer .response>svg{display:none}
+ .toast{max-width:calc(100vw - 20px);left:10px;transform:none;padding:12px}
+}
+@media(max-width:580px){
+ .library .table,.library table,.library tbody,.library tr,.library td{display:block;min-width:0;overflow-wrap:anywhere}
+ .library .table{overflow:visible;border:none}.library tr{margin-bottom:12px;background:white;border-radius:15px;padding:10px 14px;border:1px solid var(--line)}
+ .library td{border:0;padding:6px 0}
+ .library td[data-label]::before{content:attr(data-label) " · ";font-weight:700;color:var(--muted)}
+ .library thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+ .library .row{align-items:start;margin-bottom:16px}
+ .library h2{font-size:22px}
+ .toolbar select{font-size:12px}
+ .toolbar label{height:43px}
+ .checkout .line{flex-wrap:wrap}
+ .profile small{font-size:11px}
+ .toast .line{flex-wrap:wrap}
 }

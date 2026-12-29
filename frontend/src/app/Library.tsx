@@ -36,10 +36,10 @@ export function Library({view}:{view:View}) {
       {(docs?["Document","Propriétaire","Visibilité","Statut"]:["Opération","Compte","Modèle","Date"]).map(x=><th key={x}>{x}</th>)}
     </tr></thead><tbody>{items.map(item=><tr key={item.id}>
       {docs?<><td><FileText size={17}/>{item.title}<small>{item.id}</small></td>
-        <td>{item.owner_id}</td><td>{item.roles.replaceAll(",",", ")}</td>
+        <td data-label="Propriétaire">{item.owner_id}</td><td data-label="Visibilité">{item.roles.replaceAll(",",", ")}</td>
         <td><span className="pill">{item.quarantined?"Quarantaine":item.trust==="OFFICIEL"?"Officiel":"Externe"}</span></td></>:
-        <><td>{item.event}</td><td>{item.actor}</td><td>{item.model||"—"}</td>
-          <td>{new Date(item.created_at).toLocaleString("fr-FR")}</td></>}
+        <><td>{item.event}</td><td data-label="Compte">{item.actor}</td><td data-label="Modèle">{item.model||"—"}</td>
+          <td data-label="Date">{new Date(item.created_at).toLocaleString("fr-FR")}</td></>}
     </tr>)}</tbody></table></div>}
   </section>;
 }

@@ -33,7 +33,7 @@ export function CartButton(){
   const {enabled,show,size,open,notice,error}=useCart();
   if(!enabled)return null;
   return <>
-    <button className="cartButton" onClick={()=>show(true)} aria-label={"Ouvrir le panier ("+size+")"}>
+    <button className="cartButton" onClick={()=>show(true)} title="Ouvrir le panier">
       <ShoppingBag size={19}/><span>Panier</span><b key={size}>{size}</b>
     </button>
     {open?<Drawer title="Mon panier" close={()=>show(false)}><CartError/><Basket drawer/></Drawer>

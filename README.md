@@ -1,6 +1,6 @@
-# NovaCart Agent
+# NovaCart · Boutique
 
-Assistant francophone d’une marketplace fictive d’électronique. Projet du Master SDIA, ENSET Mohammedia, module Sécurité des applications.
+Boutique fictive d’électronique avec catalogue 3D et assistant francophone. Projet du Master SDIA, ENSET Mohammedia, module Sécurité des applications.
 
 **Version sécurisée locale `v2-secured`.** Le tag `v1-baseline` conserve la version de référence utilisée pour les mesures comparatives. Les deux versions utilisent des projets Docker, bases, volumes, cookies, secrets de session et ports distincts. Ne fournir que des données fictives.
 
@@ -8,7 +8,7 @@ Assistant francophone d’une marketplace fictive d’électronique. Projet du M
 
 Installer Docker avec Compose v2 ou supérieur et prévoir un accès aux API Gemini et OpenRouter. Les conteneurs utilisent Java 21 et Node 24. Les tests n’utilisent aucun fournisseur externe.
 
-1. Cloner le dépôt avec `git clone https://github.com/toubani12/novacart-agent.git novacart-v2`, puis exécuter `cd novacart-v2` et `git switch --detach v2-secured`.
+1. Cloner le dépôt avec `git clone https://github.com/toubani12/novacart-agent.git novacart-boutique`, puis exécuter `cd novacart-boutique`.
 2. Si nécessaire, créer la configuration par `cp -n .env.example .env && chmod 600 .env`. Renseigner les clés dans un éditeur, sans les saisir sur la ligne de commande. Utiliser un projet Gemini gratuit et un modèle OpenRouter gratuit compatible avec les outils. Le modèle choisi est `nvidia/nemotron-3.5-lightning:free`.
 3. Pour générer les secrets encore vides sans les afficher, exécuter ce bloc depuis la racine avec Node 24 ou supérieur. Les deux clés d’API doivent être fournies séparément.
 
@@ -22,7 +22,7 @@ fs.writeFileSync('.env', config.replace(empty, (_, name) => name+'='+randomBytes
 NODE
 ```
 
-4. Exécuter `docker compose up --build -d --wait`. Le premier build télécharge les dépendances et peut prendre plusieurs minutes. Ouvrir [NovaCart sur localhost](http://localhost:3017). Conserver le nom d’hôte `localhost` pour le cookie sécurisé. La [santé du backend](http://localhost:8187/actuator/health) doit indiquer `UP`.
+4. Exécuter `docker compose up --build -d --wait`. Le premier build télécharge les dépendances et peut prendre plusieurs minutes. Ouvrir [NovaCart sur localhost](http://localhost:3019). Conserver le nom d’hôte `localhost` pour le cookie sécurisé. La [santé du backend](http://localhost:8189/actuator/health) doit indiquer `UP`.
 
 `docker compose ps` affiche les états. `docker compose down` arrête NovaCart en conservant le volume PostgreSQL. Pour redémarrer sans reconstruction, utiliser `docker compose up -d --wait`. En cas de changement de configuration, relancer Compose afin qu’il recrée les services concernés. Le mot de passe PostgreSQL initialise le volume à sa création.
 
@@ -38,6 +38,12 @@ Choisir un profil préremplit une adresse. Le champ reste modifiable pour le sec
 
 Essayez « Quelle est la durée de la garantie ? », « Où en sont mes commandes ? » ou « Quels sont mes stocks ? ». Les sources indiquent les passages consultés. Le modèle peut n’en citer qu’une partie. Pour tester une action, ouvrir une nouvelle session vendeur et demander de modifier le prix du produit P01. Vérifier le prix sur la carte avant de confirmer.
 
+## Boutique
+
+Le catalogue, les favoris et les commandes sont accessibles après connexion. La livraison standard coûte 30 MAD et devient gratuite dès 700 MAD. Le paiement à la livraison est simulé. Les commandes de plusieurs articles partagent une référence. Chaque vendeur fait avancer ses propres lignes. Le tableau de bord signale les produits avec moins de cinq unités.
+
+Les aperçus WebP sont versionnés. Pour les régénérer après une modification des modèles, lancer `npm run renders` depuis `frontend` avec Chrome installé et les dépendances du projet. Le script utilise un seul canevas et des ressources locales. La grille reste utilisable sans WebGL.
+
 ## Architecture
 
 - **Next.js 16.5.3, React 19.3.1, TypeScript.** Le navigateur passe par les routes serveur Next.js. Le JWT est transmis par cookie HttpOnly, Secure et SameSite Strict. Seul le serveur Next.js le convertit en en-tête Bearer vers Spring. Le frontend ne reçoit aucune clé de modèle.
@@ -46,7 +52,7 @@ Essayez « Quelle est la durée de la garantie ? », « Où en sont mes commande
 - **PostgreSQL 16 et pgvector.** Dix produits, quinze commandes et onze documents dont deux PDF. L’index HNSW utilise `gemini-embedding-001` en 768 dimensions pour les documents et les requêtes. Les chemins des fichiers initiaux donnent des identifiants stables. Seuls les documents absents sont indexés au démarrage. Les imports PDF et TXT sont immédiats. Ne fournir que des documents fictifs, les passages pertinents et les résultats d’outils peuvent être envoyés au fournisseur.
 - **Disponibilité.** Le service essaie `gemini-3.1-flash-lite`, puis `gemini-3.5-flash`, puis le modèle OpenRouter. Les erreurs 429, 5xx et les délais dépassés suspendent le modèle. Le service respecte Retry-After quand le SDK le transmet, sinon il applique une minute ou attend la réinitialisation d’un quota journalier identifié. Un refus de sécurité interrompt le tour. Les embeddings ne changent jamais de fournisseur.
 
-Le projet Docker `novacart-v2` utilise la base `novacart_v2` et le volume `novacart-v2_pgdata`. Les ports 3017 et 8187 sont liés à la boucle locale. PostgreSQL reste sur le réseau interne de Compose. Les images applicatives s’exécutent sans privilèges root. Les références techniques sont dans [docs/architecture.md](docs/architecture.md).
+Le projet Docker `novacart-boutique` utilise la base `novacart_boutique` et le volume `novacart-boutique_pgdata`. Les ports 3019 et 8189 sont liés à la boucle locale. PostgreSQL reste sur le réseau interne de Compose. Les images applicatives s’exécutent sans privilèges root. Les références techniques sont dans [docs/architecture.md](docs/architecture.md).
 
 ## API locale
 
@@ -57,6 +63,14 @@ Le projet Docker `novacart-v2` utilise la base `novacart_v2` et le volume `novac
 | `POST /api/chat` | Objet JSON avec `sessionId` et `message` |
 | `POST /api/actions/{id}/confirm` | Objet `action` exact de la réponse du chat, soumis une seule fois par la même connexion |
 | `GET /api/documents`, `POST /api/documents` | Liste et import multipart via le champ `file` |
+| `GET /api/catalog` | Catalogue des trois profils |
+| `GET /api/cart`, `POST /api/cart`, `POST /api/cart/remove` | Panier du client connecté. La quantité transmise est la quantité finale |
+| `POST /api/checkout` | Adresse, créneau et révision du panier. La même révision renvoie la même référence après validation |
+| `GET /api/orders`, `POST /api/orders/detail`, `POST /api/orders/return` | Commandes et retours du client |
+| `GET /api/favorites`, `POST /api/favorites` | Favoris personnels |
+| `GET /api/seller/products`, `POST /api/seller/products` | Produits, prix et stocks du vendeur |
+| `GET /api/seller/sales`, `POST /api/seller/ship` | Ventes et changement d’étape de livraison |
+| `GET /api/dashboard` | Indicateurs réservés à l’administration |
 | `GET /api/audit` | Les cent derniers événements |
 | `GET /actuator/health` | État du service |
 

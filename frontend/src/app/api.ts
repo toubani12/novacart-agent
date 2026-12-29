@@ -15,7 +15,7 @@ export async function api<T>(path:string, data?:object):Promise<T> {
   const response = await fetch("/api/"+path, {method:data?"POST":"GET",cache:"no-store",
     headers:data?{"X-NovaCart":"1",...(!form?{"Content-Type":"application/json"}:{})}:undefined,
     body:form?data:data?JSON.stringify(data):undefined});
-  if (response.status===204) return undefined as T;
+  if (response.status===204 || (response.ok && response.headers.get("content-length")==="0")) return undefined as T;
   const value = await response.json().catch(()=>null);
   if (!response.ok) {
     if (response.status===401 && path!=="auth/login") window.dispatchEvent(new Event("signed-out"));

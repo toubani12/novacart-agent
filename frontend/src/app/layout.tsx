@@ -1,5 +1,4 @@
 import "@fontsource-variable/manrope";
-import "./style.css";
 import "./boutique.css";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";

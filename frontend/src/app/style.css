@@ -1,4 +1,4 @@
-:root{--ink:#152136;--blue:#274ff1;--muted:#68758c;--line:#dfe4ef;--light:#f5f7fc;--pale:#eaf0ff}
+:root{--ink:#152136;--blue:#274ff1;--muted:#56647d;--line:#dfe4ef;--light:#f5f7fc;--pale:#eaf0ff}
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);font:500 15px/1.55 "Manrope Variable",sans-serif;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit;border:0;background:transparent;min-width:0}
@@ -42,13 +42,12 @@ legend,label{display:block;font-size:14px;font-weight:720;padding:0}
 .field:focus-within,.composer form:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px var(--pale)}
 .field input,textarea{outline:none;flex:1;color:var(--ink);padding:0}
 .field .icon{margin-right:-7px}
-input::placeholder,textarea::placeholder{color:#8a95ab}
+input::placeholder,textarea::placeholder{color:#606d84}
 .submit{width:100%;margin-top:29px;height:54px;box-shadow:0 6px 18px #284eee26}
 .foot,.pill,.thinking,.refs,.row,header,.models,.notice{display:flex;align-items:center;gap:8px}
 .foot{grid-row:3;align-self:end}
 i{height:7px;width:7px;border-radius:50%;background:#21b083}
 [role=alert]{color:#a62538;background:#fff1f2;border-radius:10px;font-size:14px;margin:12px auto 0;padding:10px 14px}
-nav{display:grid;gap:6px}
 .profile{margin-top:auto;padding:21px 0 3px;border-top:1px solid var(--line);display:flex;align-items:center;gap:11px;font-size:14px;font-weight:760}
 .avatar{background:#dce6ff;color:#1942d3;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:17px}
 .profile .icon{margin-left:auto}

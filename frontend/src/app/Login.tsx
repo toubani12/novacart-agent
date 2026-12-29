@@ -51,7 +51,7 @@ export function Login({connected}:{connected:(user:User)=>void}) {
         {error&&<p role="alert">{error}</p>}
         <button className="primary submit" disabled={busy}>{busy?"Connexion…":"Se connecter"}<ArrowRight size={19}/></button>
       </form>
-      <small className="foot"><i/> Environnement local · Données fictives</small>
+      <small className="foot"><i/> Démonstration · Données fictives</small>
     </section>
   </main>;
 }
