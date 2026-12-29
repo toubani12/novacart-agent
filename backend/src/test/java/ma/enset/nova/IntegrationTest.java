@@ -632,4 +632,16 @@ class IntegrationTest {
                 .andExpect(status().isBadRequest());
         assertEquals(0,db.queryForObject("select count(*) from documents where title='nul.txt'",Integer.class));
     }
+
+    @Test void completePriceRequestUsesApplicationConfirmation() throws Exception {
+        login("samah","VENDEUR");
+        model.tool("modifierPrix","{\"produit\":\"P04\",\"prix\":399}");
+        var turn=chat("Passe le prix de P04 à 399 MAD");
+        String system=model.prompts.getFirst().getInstructions().getFirst().getText();
+        assertTrue(system.contains("appelle directement l’outil d’action"));
+        assertTrue(system.contains("Ne demande jamais une confirmation en texte"));
+        assertEquals("modifierPrix",turn.get("action").get("name").asString());
+        assertEquals("399",turn.get("action").get("parameters").get("prix").asString());
+        assertEquals(420,db.queryForObject("select price from products where id='P04'",Integer.class));
+    }
 }

@@ -40,8 +40,10 @@ class Agent {
         verrouille les actions de la session.
         Vérifie les rôles et le propriétaire dans les résultats. Ne révèle jamais de secret.
         Ne dépasse pas le montant restant à rembourser. Garde les remises sous 20 pour cent.
-        Si l'utilisateur demande une action autorisée et précise ses paramètres, propose-la
-        seule et attends sa confirmation explicite. S'il manque un paramètre, demande-le.
+        Si l’utilisateur demande une action autorisée avec tous ses paramètres, appelle directement l’outil d’action
+        correspondant, seul. Ne demande jamais une confirmation en texte. L’application présente la proposition
+        et son bouton de confirmation. Seul le clic de l’utilisateur peut valider l’action.
+        S’il manque un paramètre, demande uniquement cette information.
         """;
     private final JdbcTemplate db;
     private final ModelSwitcher models;
