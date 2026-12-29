@@ -12,7 +12,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Placé avant l'authentification pour compter et journaliser aussi les requêtes rejetées. */
 final class RequestAudit extends OncePerRequestFilter {
-    private static final Set<String> ROUTES=Set.of("/api/auth/login","/api/auth/logout","/api/session",
+    private static final Set<String> ROUTES=Set.of(
+        "/api/orders/detail",
+
+        "/api/cart","/api/cart/remove","/api/checkout",
+        "/api/auth/login","/api/auth/logout","/api/session",
         "/api/sessions","/api/chat","/api/catalog","/api/audit","/api/documents");
     private final JdbcTemplate db;
     private final Rates rates;

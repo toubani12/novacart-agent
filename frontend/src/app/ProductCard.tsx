@@ -1,4 +1,6 @@
 import {Headphones,Keyboard,Monitor,Mic,Speaker,Mouse,Camera,Usb,Ear} from "lucide-react";
+import {Add} from "./Cart";
+import {useCart} from "./CartState";
 import {Product,details,money} from "./catalog";
 
 export function Preview({product:p}:{product:Product}){
@@ -6,11 +8,13 @@ export function Preview({product:p}:{product:Product}){
   return <div className="preview"><Icon size={78}/></div>;
 }
 export function ProductCard({product:p}:{product:Product}){
+  const {quantity}=useCart();
   return <article className="product panel">
     <Preview product={p}/>
     <div className="line"><span className="seller">{p.seller}</span><strong>{money(p.price)}</strong></div>
     <h3>{p.name}</h3>
     <p>{details(p).features}</p>
-    <small>{p.stock?p.stock+" en stock":"Épuisé"}</small>
+    {quantity(p.id)>0&&<span className="inCart">Au panier · {quantity(p.id)}</span>}
+    <Add product={p}/>
   </article>;
 }
