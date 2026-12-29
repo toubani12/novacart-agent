@@ -23,6 +23,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: local
       DB_URL: jdbc:postgresql://db:5432/novacart_boutique
+      PROXY_SECRET: ${PROXY_SECRET:?}
       DB_PASSWORD: ${DB_PASSWORD:?}
       DEMO_PASSWORD_CLIENT: ${DEMO_PASSWORD_CLIENT:?}
       DEMO_PASSWORD_VENDEUR: ${DEMO_PASSWORD_VENDEUR:?}
@@ -49,6 +50,7 @@ services:
     environment:
       API_URL: http://backend:8187
       NOVA_COOKIE: __Host-nova-boutique
+      PROXY_SECRET: ${PROXY_SECRET:?}
       HOSTNAME: 0.0.0.0
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]

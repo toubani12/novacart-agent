@@ -26,7 +26,7 @@ class Cart {
     record Item(String product, Object quantity) {}
     record Removal(String product) {}
     @JsonIgnoreProperties({"price","amount","total","shipping"})
-    record Delivery(UUID revision, String recipient, String street, String city, String slot) {}
+    record Delivery(String revision, String recipient, String street, String city, String slot) {}
 
     // Toutes les écritures d’un même panier passent par ce verrou, y compris la validation.
     private String lockCart(Jwt user) {
@@ -91,11 +91,19 @@ class Cart {
         return read(buyer,false);
     }
 
+    // Lu comme texte : la conversion JSON vers UUID ignorerait un caractère nul en fin de valeur.
+    private static UUID revision(String value) {
+        try { return UUID.fromString(field(value,36)); }
+        catch(IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Livraison invalide.");
+        }
+    }
+
     @PostMapping("/checkout")
     Map<String,UUID> order(@AuthenticationPrincipal Jwt user,@RequestBody Delivery delivery) {
         String buyer=lockCart(user);
-        UUID revision=delivery.revision();
-        if(revision==null || !Set.of("Matin","Après-midi").contains(field(delivery.slot(),15)))
+        UUID revision=revision(delivery.revision());
+        if(!Set.of("Matin","Après-midi").contains(field(delivery.slot(),15)))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Livraison invalide.");
         var receipt=Map.of("id",revision);
         // Une nouvelle tentative après une réponse perdue retrouve la commande déjà validée.

@@ -1,6 +1,7 @@
+import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 
-const cookieName = process.env.NOVA_COOKIE ?? "__Host-nova-v2";
+const cookieName = process.env.NOVA_COOKIE ?? "__Host-nova-v3";
 const allowed = new Set([
   "GET orders", "POST orders/detail", "POST orders/return", "GET favorites", "POST favorites",
   "GET seller/products", "GET seller/sales", "POST seller/products", "POST seller/ship", "GET dashboard",
@@ -22,8 +23,11 @@ function unavailable(method: string) {
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const path = (await context.params).path.join("/");
   const method = request.method;
-  const confirmation = method === "POST" && /^actions\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/confirm$/.test(path);
-  if (!confirmation && !allowed.has(method + " " + path)) return new NextResponse(null, {status:404});
+  const confirmation = /^actions\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/confirm$/.test(path);
+  const methods = confirmation ? ["POST"] : ["GET","POST"].filter(m=>allowed.has(m+" "+path));
+  if (!methods.length) return NextResponse.json({error:"Route introuvable"},{status:404});
+  if (!methods.includes(method))
+    return NextResponse.json({error:"Méthode non autorisée"},{status:405,headers:{Allow:methods.join(", ")}});
   if (request.nextUrl.search) return NextResponse.json({error:"Paramètres inattendus"}, {status:400});
   const site = request.headers.get("sec-fetch-site");
   if (method === "POST" && (request.headers.get("x-novacart") !== "1" || (site && site !== "same-origin")))
@@ -35,6 +39,15 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       return NextResponse.json({error:"Taille de requête invalide"},{status:413});
   }
   const headers = new Headers();
+  // Vercel remplace cet en-tête à l’entrée. En local, seul le serveur Node connaît la socket.
+  const ip = process.env.VERCEL === "1"
+    ? request.headers.get("x-vercel-forwarded-for")
+    : process.env.NOVA_SOCKET === "1" ? request.headers.get("x-nova-socket") : null;
+  const proof = process.env.PROXY_SECRET;
+  if (ip && isIP(ip) && proof) {
+    headers.set("X-Nova-Client",ip);
+    headers.set("X-Nova-Proxy",proof);
+  }
   const type = request.headers.get("content-type");
   if (type) headers.set("Content-Type",type);
   const jwt = request.cookies.get(cookieName)?.value;
@@ -48,7 +61,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     if (!res.ok && (html || [502,504].includes(res.status))) return unavailable(method);
     const out = new Headers({"Cache-Control":"no-store","Content-Type":"application/json"});
     const cookie = res.headers.get("set-cookie");
-    if (cookie && path.startsWith("auth/")) out.set("Set-Cookie",cookie.replace(/^__Host-nova-v2=/,cookieName+"="));
+    if (cookie && path.startsWith("auth/")) out.set("Set-Cookie",cookie.replace(/^__Host-nova-v3=/,cookieName+"="));
     if (res.status===401 || path==="auth/logout")
       out.set("Set-Cookie",cookieName+"=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
     out.set("X-Content-Type-Options","nosniff");
@@ -59,4 +72,4 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   }
 }
 
-export {proxy as GET, proxy as POST};
+export {proxy as GET, proxy as POST, proxy as DELETE, proxy as PATCH, proxy as PUT, proxy as HEAD, proxy as OPTIONS};

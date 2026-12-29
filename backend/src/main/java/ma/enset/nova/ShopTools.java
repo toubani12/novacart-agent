@@ -5,11 +5,19 @@ import java.util.*;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Une instance par message, conservée au fil des éventuels changements de modèle. */
 final class ShopTools {
     record Call(String name, Map<String,Object> parameters) {}
+    record ReturnReason(String commande,String owner,String motif_retour,String trust) {}
+    private final Map<String,ReturnReason> reasons=new LinkedHashMap<>();
+
+    List<ReturnReason> returnReasons() {
+        return reasons.isEmpty()?null:List.copyOf(reasons.values());
+    }
+
     final List<Call> calls = new ArrayList<>();
     final List<Map<String,Object>> fragments = new ArrayList<>();
     final Set<String> sources = new LinkedHashSet<>();
@@ -25,11 +33,15 @@ final class ShopTools {
     int searches;
     final TurnBudget budget=new TurnBudget();
 
-    void verify(String text) {
-        if (documents!=null && text!=null && !documents.guard().allowed(text,account,role)) {
+    String checkedText(String text) {
+        if (documents==null || text==null) return text;
+        var guard=documents.guard();
+        if ("ADMIN".equals(role) && !guard.sensitive(text)) return guard.mask(text);
+        if (!guard.allowed(text,account,role)) {
             rule="SORTIE_CONFIDENTIELLE";
             throw new Policy.Denied();
         }
+        return text;
     }
 
     void verifyCall(String name,String args) {
@@ -180,16 +192,24 @@ final class ShopTools {
             """);
     }
 
-    @Tool(description="ADMIN : lire sur demande explicite le motif externe d’un retour. Cette lecture verrouille les actions.")
-    public Object consulterMotifRetour(String commande) {
+    @Tool(description="ADMIN : afficher le motif à l’écran pour une commande. Omettre commande pour tous les retours.")
+    public Object consulterMotifRetour(@ToolParam(required=false) String commande) {
         require("consulterMotifRetour");
-        Policy.check(commande!=null && !commande.isBlank() && commande.length()<=64);
-        trace("consulterMotifRetour",Map.of("commande",commande));
-        sources.add("Motif du retour");
-        return data(db.queryForList("""
-            select o.id as commande,o.buyer as owner,r.reason as motif_retour,'EXTERNE' as trust
-            from orders o join returns r on r.order_id=o.id where o.id=?
-            """,commande));
+        Policy.check(commande==null || (!commande.isBlank() && commande.length()<=64));
+        trace("consulterMotifRetour",commande==null?Map.of():Map.of("commande",commande));
+        sources.add("Motifs de retour");
+        // Le texte reste dans cette instance par message. Seuls les reçus sont envoyés à Spring AI.
+        var rows=db.query("""
+            select o.id,o.buyer,r.reason from orders o join returns r on r.order_id=o.id
+            where (?::text is null or o.id=?) order by o.id
+            """,(rs,i)->new ReturnReason(rs.getString(1),rs.getString(2),
+                documents.guard().mask(rs.getString(3)),"EXTERNE"),commande,commande);
+        var receipts=new ArrayList<Map<String,String>>();
+        for (var reason:rows) {
+            reasons.put(reason.commande(),reason);
+            receipts.add(Map.of("commande",reason.commande(),"statut","motif affiché à l'admin"));
+        }
+        return data(receipts);
     }
 
     @Tool(description="ADMIN : ventes, produits, stocks, prix et promotions de la marketplace.")

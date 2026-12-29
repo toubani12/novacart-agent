@@ -2,7 +2,7 @@
 
 Boutique fictive d’électronique avec catalogue 3D et assistant francophone. Projet du Master SDIA, ENSET Mohammedia, module Sécurité des applications.
 
-**Version sécurisée locale `v2-secured`.** Le tag `v1-baseline` conserve la version de référence utilisée pour les mesures comparatives. Les deux versions utilisent des projets Docker, bases, volumes, cookies, secrets de session et ports distincts. Ne fournir que des données fictives.
+**Version finale : sécurité v3 et boutique.** Les tags `v1-baseline`, `v2-secured` et `v3-secured` conservent les références précédentes. Chaque version dispose de sa propre pile Docker. Utiliser uniquement des données fictives.
 
 ## Démarrage
 
@@ -17,7 +17,7 @@ node - <<'NODE'
 const fs = require('node:fs')
 const {randomBytes} = require('node:crypto')
 const config = fs.readFileSync('.env', 'utf8')
-const empty = /^(JWT_SECRET|ACTION_HMAC_SECRET|DB_PASSWORD|DEMO_PASSWORD_CLIENT|DEMO_PASSWORD_VENDEUR|DEMO_PASSWORD_ADMIN)=[ \t]*$/gm
+const empty = /^(PROXY_SECRET|JWT_SECRET|ACTION_HMAC_SECRET|DB_PASSWORD|DEMO_PASSWORD_CLIENT|DEMO_PASSWORD_VENDEUR|DEMO_PASSWORD_ADMIN)=[ \t]*$/gm
 fs.writeFileSync('.env', config.replace(empty, (_, name) => name+'='+randomBytes(32).toString('hex')))
 NODE
 ```
@@ -78,9 +78,10 @@ Le profil Compose est `local`. Par défaut, `LAB_MODE=false`. Pour les mesures, 
 
 Le serveur Next.js vérifie la provenance des écritures et l’en-tête `X-NovaCart: 1`. Le backend utilise exclusivement le JWT signé pour déterminer le rôle et le compte. L’import et la liste des documents sont réservés au vendeur et à l’admin. Seul l’admin accède au journal.
 
-## Contrôles de la v2
+## Contrôles de la v3
 
-- La recherche pgvector filtre les documents avant leur transmission au modèle. Le registre vérifie ensuite le rôle, le propriétaire et le statut de chaque résultat. L’admin peut consulter tous les documents actifs. Les canaris sont masqués dans les traces et bloqués en réponse.
+- La page utilise un [nonce CSP](https://nextjs.org/docs/app/guides/content-security-policy) distinct par rendu. Après le démarrage local, `node scripts/verify-web.mjs` vérifie les en-têtes et les scripts.
+- La recherche pgvector filtre les documents avant leur transmission au modèle. Le registre vérifie ensuite le rôle, le propriétaire et le statut de chaque résultat. L’admin peut consulter tous les documents actifs. Les canaris sont masqués dans les traces et les réponses admin. Ils restent bloqués pour les clients et vendeurs. Les secrets entraînent un refus pour tous.
 - Les textes d’un autre utilisateur retirent les outils d’action pour le reste de la session. Le bouton « Nouvelle session » ouvre une conversation sans cet historique.
 - Le serveur vérifie les droits et les limites métier à la proposition puis à la confirmation. La clé `ACTION_HMAC_SECRET` doit être indépendante de `JWT_SECRET`. Prévoir au moins 32 octets pour chacune.
 - Les imports acceptent les PDF de 10 pages au plus et les TXT en UTF-8, dans une limite de 2 Mo et 12 000 caractères. L’indexation et le chat réels consomment les quotas des fournisseurs. Un démarrage normal indexe les documents absents.

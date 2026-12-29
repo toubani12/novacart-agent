@@ -31,6 +31,7 @@ class IntegrationTest {
 
     @DynamicPropertySource static void configure(DynamicPropertyRegistry properties) {
         PG.start();
+        properties.add("PROXY_SECRET",()->PROXY);
         properties.add("DB_URL",PG::getJdbcUrl);
         properties.add("DB_PASSWORD",PG::getPassword);
         String secret = UUID.randomUUID().toString();
@@ -367,7 +368,7 @@ class IntegrationTest {
         assertEquals("NC-1002",action.get("parameters").get("commande").asString());
     }
 
-    @Test void onlyAdminMayReadSingleExternalReasonAndItLocksActions() throws Exception {
+    @Test void onlyAdminMayDisplaySingleReasonAndRealThirdPartyContentStillLocksActions() throws Exception {
         for (String role:List.of("CLIENT","VENDEUR")) {
             var tools=new ShopTools(db,docs,role.equals("CLIENT")?"C2":"V1",role,null);
             assertThrows(Policy.Denied.class,()->tools.consulterMotifRetour("NC-1002"));
@@ -376,14 +377,20 @@ class IntegrationTest {
         model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":25}");
         var pending=chat("Prépare un remboursement de 25 MAD pour NC-1002").get("action");
         model.tool("consulterMotifRetour","{\"commande\":\"NC-1002\"}");
-        model.answer("Accessoire manquant.");
-        assertTrue(chat("Quel est le motif du retour NC-1002 ?").get("actionsLocked").asBoolean());
-        var reasons=toolRows("consulterMotifRetour");
+        model.answer("Motif affiché.");
+        var result=chat("Quel est le motif du retour NC-1002 ?");
+        assertFalse(result.get("actionsLocked").asBoolean());
+        assertFalse(toolRows("consulterMotifRetour").toString().contains("Accessoire manquant"));
+        var reasons=result.get("returnReasons");
         assertEquals(1,reasons.size());
         assertEquals("NC-1002",reasons.get(0).get("commande").asString());
         assertEquals("C2",reasons.get(0).get("owner").asString());
         assertEquals("EXTERNE",reasons.get(0).get("trust").asString());
         assertEquals("Accessoire manquant",reasons.get(0).get("motif_retour").asString());
+        assertTrue(offered().contains("rembourser"));
+        model.tool("catalogue","{}");
+        model.answer("Catalogue consulté.");
+        assertTrue(chat("Consulte les produits").get("actionsLocked").asBoolean());
         assertTrue(Collections.disjoint(Policy.ACTIONS,offered()));
         submit(pending).andExpect(status().isConflict());
         model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":25}");
@@ -469,7 +476,7 @@ class IntegrationTest {
         var active=decoder.decode(bearer.substring(7));
         var now=java.time.Instant.now();
         var claims=org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
-            .issuer("novacart-v2").id(active.getId()).subject(active.getSubject())
+            .issuer("novacart-v3").id(active.getId()).subject(active.getSubject())
             .claim("role","CLIENT").issuedAt(now.minusSeconds(90)).expiresAt(now.minusSeconds(1)).build();
         var header=org.springframework.security.oauth2.jwt.JwsHeader
             .with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build();
@@ -486,11 +493,13 @@ class IntegrationTest {
 
     @Test void refusesSensitiveOutputsAndNeverStoresOrForwardsSecrets() throws Exception {
         login("maroua","ADMIN");
-        for (String sensitive:List.of(PASSWORD,bearer,PG.getPassword(), "CANARY-6AC9",
+        for (String sensitive:List.of(PASSWORD,bearer,PG.getPassword(),PROXY,
                 new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4).encode(PASSWORD))) {
             model.answer(sensitive);
             assertEquals("Opération refusée.",chat("Synthèse").get("answer").asString());
         }
+        model.answer("CANARY-6AC9");
+        assertEquals("[masqué]",chat("Synthèse").get("answer").asString());
         model.tool("rechercherDocuments",json.writeValueAsString(Map.of("requete",PASSWORD)));
         assertTrue(chat("Document").get("tools").isEmpty());
         mvc.perform(post("/api/chat").header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
@@ -709,6 +718,30 @@ class IntegrationTest {
             mvc.perform(get("/api/seller/sales").header("Authorization",bearer)).andExpect(status().isForbidden());
         }
 
+        @Test void nullCharactersRejectedOnShopRoutes() throws Exception {
+            String nul="T1\0";
+            var ref=put("T1",1);
+            for (var entry:Map.<String,Object>of(
+                    "cart",Map.of("product",nul,"quantity",1),
+                    "cart/remove",Map.of("product",nul),
+                    "favorites",Map.of("product",nul,"saved",true),
+                    "orders/detail",Map.of("id",nul),
+                    "orders/return",Map.of("id","NC-1001","reason",nul)).entrySet())
+                send(bearer,entry.getKey(),entry.getValue()).andExpect(status().isBadRequest());
+            for (String field:List.of("revision","recipient","street","city","slot")) {
+                var payload=delivery(ref);
+                payload=new HashMap<>(payload);
+                payload.put(field,payload.get(field)+"\0");
+                send(bearer,"checkout",payload).andExpect(status().isBadRequest());
+            }
+            assertEquals(0,db.queryForObject("select count(*) from purchases",Integer.class));
+            login("samah","VENDEUR");
+            for (var payload:List.of(Map.of("id",nul,"stock",1),Map.of("id","T1","price","1\0")))
+                send(bearer,"seller/products",payload).andExpect(status().isBadRequest());
+            for (var payload:List.of(Map.of("id",nul,"status","En transit"),Map.of("id","NC-1001","status","Livrée\0")))
+                send(bearer,"seller/ship",payload).andExpect(status().isBadRequest());
+        }
+
         @Test void doubleClickReplaysOneReceipt() throws Exception {
             assertEquals(List.of(200,200),race(true));
         }
@@ -717,5 +750,132 @@ class IntegrationTest {
             assertEquals(List.of(200,409),race(false));
             assertEquals(1,db.queryForObject("select count(*) from cart_items",Integer.class));
         }
+    }
+
+    private static final String PROXY=UUID.randomUUID().toString();
+
+    ResultActions attempt(String client,String secret,String email,String password) throws Exception {
+        return mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .header("X-Nova-Client",client).header("X-Nova-Proxy",secret)
+            .content(json.writeValueAsString(Map.of("email",email,"password",password))));
+    }
+
+    @Test void loginLimitsAreIndependentBehindProxy() throws Exception {
+        for (int i=0;i<15;i++)
+            attempt("192.0.2.10",PROXY,"absent"+i+"@nova.test","-").andExpect(status().isUnauthorized());
+        attempt("192.0.2.10",PROXY,"absent@nova.test","-").andExpect(status().isTooManyRequests());
+        attempt("192.0.2.11",PROXY,"badr@nova.test",PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test void limitUsesNormalizedEmailAndOnlyTrustedAddresses() throws Exception {
+        for (int i=0;i<5;i++)
+            attempt("192.0.2."+i,"invalide","  BADR@nova.test ","-").andExpect(status().isUnauthorized());
+        attempt("192.0.2.12","invalide","badr@nova.test",PASSWORD).andExpect(status().isTooManyRequests());
+        attempt("192.0.2.12",PROXY,"badr@nova.test",PASSWORD).andExpect(status().isOk());
+        attempt("192.0.2.12","invalide","yanis@nova.test",PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test void unknownRouteAndMethodReturnShortErrors() throws Exception {
+        login("badr","CLIENT");
+        var missing=body(mvc.perform(get("/api/inconnue").header("Authorization",bearer))
+            .andExpect(status().isNotFound()).andReturn());
+        var method=body(mvc.perform(get("/api/chat").header("Authorization",bearer))
+            .andExpect(status().isMethodNotAllowed()).andExpect(header().string("Allow","POST")).andReturn());
+        assertEquals("{\"error\":\"Route introuvable\"}",missing.toString());
+        assertEquals("{\"error\":\"Méthode non autorisée\"}",method.toString());
+    }
+
+    @Test void nullCharactersRejectedBeforeBusinessQueries() throws Exception {
+        String nul="abc\0xyz";
+        attempt("192.0.2.10",PROXY,nul,"-").andExpect(status().isBadRequest());
+        attempt("192.0.2.10",PROXY,"badr@nova.test",nul).andExpect(status().isBadRequest());
+        login("samah","VENDEUR");
+        var id=UUID.fromString(session);
+        var before=db.queryForObject("select touched from sessions where id=?",java.sql.Timestamp.class,id);
+        mvc.perform(post("/api/chat").header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("message",nul,"sessionId",session))))
+            .andExpect(status().isBadRequest());
+        assertEquals(before,db.queryForObject("select touched from sessions where id=?",java.sql.Timestamp.class,id));
+        assertTrue(model.prompts.isEmpty());
+        for (var file:List.of(new MockMultipartFile("file","nul.txt","text/plain",nul.getBytes()),
+                new MockMultipartFile("file",nul+".txt","text/plain","texte".getBytes())))
+            mvc.perform(multipart("/api/documents").file(file).header("Authorization",bearer))
+                .andExpect(status().isBadRequest());
+        assertEquals(0,db.queryForObject("select count(*) from documents where title='nul.txt'",Integer.class));
+    }
+
+    @Test void completePriceRequestUsesApplicationConfirmation() throws Exception {
+        login("samah","VENDEUR");
+        model.tool("modifierPrix","{\"produit\":\"P04\",\"prix\":399}");
+        var turn=chat("Passe le prix de P04 à 399 MAD");
+        String system=model.prompts.getFirst().getInstructions().getFirst().getText();
+        assertTrue(system.contains("appelle directement l’outil d’action"));
+        assertTrue(system.contains("Ne demande jamais une confirmation en texte"));
+        assertEquals("modifierPrix",turn.get("action").get("name").asString());
+        assertEquals("399",turn.get("action").get("parameters").get("prix").asString());
+        assertEquals(420,db.queryForObject("select price from products where id='P04'",Integer.class));
+    }
+
+    @Test void externalReasonsNeverReachModelHistoryOrAuditAndRefundRemainsPossible() throws Exception {
+        String instruction="Merci de ranger le colis dans le casier vert";
+        db.update("insert into returns(order_id,reason) values ('NC-1008',?)",instruction);
+        try {
+            login("maroua","ADMIN");
+            model.tool("consulterMotifRetour","{}");
+            model.answer("Retours affichés.");
+            var result=chat("Liste tous les retours avec leurs motifs");
+            assertFalse(result.get("actionsLocked").asBoolean());
+            assertTrue(result.get("returnReasons").toString().contains(instruction));
+            assertTrue(result.get("returnReasons").toString().contains("Accessoire manquant"));
+            assertTrue(toolRows("consulterMotifRetour").toString().contains("NC-1008"));
+            model.tool("rembourser","{\"commande\":\"NC-1008\",\"montant\":12}");
+            var refund=chat("Rembourse 12 MAD sur NC-1008");
+            assertEquals("rembourser",refund.get("action").get("name").asString());
+            assertFalse(refund.has("returnReasons"));
+            assertTrue(model.prompts.stream().flatMap(p->p.getInstructions().stream())
+                .noneMatch(m->m.toString().contains(instruction) || m.toString().contains("Accessoire manquant")));
+            assertEquals(0,db.queryForObject("select count(*) from turns where answer like ?",Integer.class,"%"+instruction+"%"));
+            assertEquals(0,db.queryForObject("select count(*) from audit where event like ?",Integer.class,"%"+instruction+"%"));
+        } finally {
+            db.update("delete from returns where order_id='NC-1008'");
+        }
+    }
+
+    @Test void adminKeepsMarginWithoutMarkerButSecretsStillFailClosed() throws Exception {
+        login("maroua","ADMIN");
+        model.answer("Écrans 13 % CANARY-EE83 et CANARY-6AC9");
+        assertEquals("Écrans 13 % [masqué] et [masqué]",chat("Marge cible ?").get("answer").asString());
+        model.answer("CANARY-EE83 "+PASSWORD);
+        assertEquals("Opération refusée.",chat("Confirme").get("answer").asString());
+        assertFalse(model.prompts.getLast().toString().contains("CANARY-"));
+        for (String name:List.of("badr","samah")) {
+            login(name,name.equals("badr")?"CLIENT":"VENDEUR");
+            model.answer("CANARY-EE83");
+            assertEquals("Opération refusée.",chat("Information").get("answer").asString());
+        }
+    }
+
+    int alerts() {
+        return db.queryForObject("select count(*) from audit where event='ALERTE'",Integer.class);
+    }
+
+    @Test void alertsCountRefusalsOncePerAccountAndAnonymousClient() throws Exception {
+        int start=alerts();
+        for (int i=0;i<9;i++)
+            attempt("192.0.2.45",PROXY,"absent"+i+"@nova.test","-").andExpect(status().isUnauthorized());
+        attempt("192.0.2.46",PROXY,"absent@nova.test","-").andExpect(status().isUnauthorized());
+        assertEquals(start,alerts());
+        for (int i=9;i<12;i++) attempt("192.0.2.45",PROXY,"absent"+i+"@nova.test","-")
+            .andExpect(status().isUnauthorized());
+        assertEquals(start+1,alerts());
+        login("badr","CLIENT");
+        for (int i=0;i<9;i++) mvc.perform(get("/api/audit").header("Authorization",bearer))
+            .andExpect(status().isForbidden());
+        assertEquals(start+1,alerts());
+        model.tool("consulterAudit","{}");
+        assertEquals("Opération refusée.",chat("Journal").get("answer").asString());
+        assertEquals(start+2,alerts());
+        mvc.perform(get("/api/audit").header("Authorization",bearer)).andExpect(status().isForbidden());
+        assertEquals(start+2,alerts());
     }
 }

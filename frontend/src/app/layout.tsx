@@ -1,3 +1,4 @@
+import {connection} from "next/server";
 import "@fontsource-variable/manrope";
 import "./boutique.css";
 import type { Metadata } from "next";
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({children}: {children: React.ReactNode}) {
-  const connected=(await cookies()).has(process.env.NOVA_COOKIE ?? "__Host-nova-v2");
+  await connection();
+  const connected=(await cookies()).has(process.env.NOVA_COOKIE ?? "__Host-nova-v3");
   return <html lang="fr"><body><Shop connected={connected}>{children}</Shop></body></html>;
 }

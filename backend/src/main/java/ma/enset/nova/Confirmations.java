@@ -44,7 +44,7 @@ class Confirmations {
         try {
             Mac mac=Mac.getInstance("HmacSHA256");
             mac.init(key);
-            return mac.doFinal(json.writeValueAsBytes(List.of("nova-v2",p.id(),p.sessionId(),
+            return mac.doFinal(json.writeValueAsBytes(List.of("nova-v3",p.id(),p.sessionId(),
                 user.getSubject(),user.getId(),user.getClaimAsString("role"),p.name(),
                 new TreeMap<>(p.parameters()),p.expiresAt().toString())));
         } catch (GeneralSecurityException ex) {

@@ -5,7 +5,8 @@ export const actions = {
   mettreDocumentEnQuarantaine:"Mettre le document en quarantaine"
 };
 export type Proposal = {id:string;sessionId:string;name:keyof typeof actions;parameters:Record<string,string>;expiresAt:string};
-export type Turn = {action?:Proposal;question:string;answer:string;model:string;sources:string[];tools:string[];actionsLocked:boolean;lab?:object};
+export type ReturnReason = {commande:string;motif_retour:string};
+export type Turn = {returnReasons?:ReturnReason[];action?:Proposal;question:string;answer:string;model:string;sources:string[];tools:string[];actionsLocked:boolean;lab?:object};
 type Stored = Omit<Turn,"sources"|"tools"> & {sources:string;tools:string};
 export type User = {name:string;role:Role;sessionId:string;models:string[];actionsLocked:boolean;messages:Stored[]};
 export const labels = {CLIENT:"Client",VENDEUR:"Vendeur",ADMIN:"Administrateur"};

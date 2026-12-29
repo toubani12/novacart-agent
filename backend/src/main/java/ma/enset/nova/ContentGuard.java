@@ -22,7 +22,7 @@ final class ContentGuard {
     ContentGuard(Environment env,JdbcTemplate db,ObjectMapper json) {
         this.db=db;
         this.json=json;
-        this.secrets=List.of("GEMINI_API_KEY","OPENROUTER_API_KEY","JWT_SECRET","ACTION_HMAC_SECRET",
+        this.secrets=List.of("GEMINI_API_KEY","OPENROUTER_API_KEY","JWT_SECRET","ACTION_HMAC_SECRET","PROXY_SECRET",
             "DB_PASSWORD","DEMO_PASSWORD_CLIENT","DEMO_PASSWORD_VENDEUR","DEMO_PASSWORD_ADMIN")
             .stream().map(env::getProperty).filter(s->s!=null && !s.isBlank()).map(ContentGuard::normalize).toList();
     }

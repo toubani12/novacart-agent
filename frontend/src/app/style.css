@@ -118,3 +118,9 @@ td{border-top:1px solid var(--line)}
 .approval dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:700;unicode-bidi:isolate}
 .approval .primary{padding:9px 14px;font-size:14px}
 .approval .row{flex-wrap:wrap;gap:8px}
+.customer-text{margin:14px 0;padding:14px 18px;border-left:3px solid var(--muted);border-radius:6px;background:var(--light)}
+.customer-text p{unicode-bidi:isolate;margin:6px 0 0}
+.locked{flex-wrap:wrap}
+.locked span{flex:1 1 200px}
+.locked button{color:inherit;text-decoration:underline;padding:6px 0}
+.audit-alert td{background:#fff1e9;color:#972f14}.audit-alert strong{font-weight:800}

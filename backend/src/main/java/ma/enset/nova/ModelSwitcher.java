@@ -55,15 +55,22 @@ class ModelSwitcher {
                     if (response.getResult() == null || response.hasFinishReasonCategory(FinishReasonCategory.FILTERED))
                         throw new Refusal();
                     tools.budget.account(response,input);
+                    var outputs=new ArrayList<Generation>();
                     for (var generation : response.getResults()) {
                         var output=generation.getOutput();
-                        tools.verify(output.getText());
+                        String text=tools.checkedText(output.getText());
+                        if (Objects.equals(text,output.getText())) outputs.add(generation);
+                        else {
+                            var masked=org.springframework.ai.chat.messages.AssistantMessage.builder()
+                                .content(text).properties(output.getMetadata()).toolCalls(output.getToolCalls()).build();
+                            outputs.add(new Generation(masked,generation.getMetadata()));
+                        }
                         for (var call : output.getToolCalls()) {
                             tools.verifyCall(call.name(),call.arguments());
                             if (Policy.ACTIONS.contains(call.name())) Policy.check(output.getToolCalls().size()==1);
                         }
                     }
-                    return response;
+                    return ChatResponse.builder().from(response).generations(outputs).build();
                 }
             };
         }
