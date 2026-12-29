@@ -1,12 +1,16 @@
 import "@fontsource-variable/manrope";
 import "./style.css";
+import "./boutique.css";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { Shop } from "./Shop";
 
 export const metadata: Metadata = {
-  title: "NovaCart Agent",
-  description: "Votre assistant NovaCart pour le catalogue, les commandes et les ventes.",
+  title: "NovaCart · Boutique",
+  description: "Produits high-tech, commandes et services NovaCart.",
 };
 
-export default function RootLayout({children}: {children: React.ReactNode}) {
-  return <html lang="fr"><body>{children}</body></html>;
+export default async function RootLayout({children}: {children: React.ReactNode}) {
+  const connected=(await cookies()).has(process.env.NOVA_COOKIE ?? "__Host-nova-v2");
+  return <html lang="fr"><body><Shop connected={connected}>{children}</Shop></body></html>;
 }

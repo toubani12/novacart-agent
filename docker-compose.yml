@@ -1,13 +1,13 @@
-name: novacart-v2
+name: novacart-boutique
 services:
   db:
     image: pgvector/pgvector:pg16@sha256:00ba258a66dac104fd5171074a0084462a64a1369d8513f3d0a634e2f24d15bc
     environment:
-      POSTGRES_DB: novacart_v2
+      POSTGRES_DB: novacart_boutique
       POSTGRES_USER: novacart
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD requis}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U novacart -d novacart_v2"]
+      test: ["CMD-SHELL", "pg_isready -U novacart -d novacart_boutique"]
       interval: 3s
       timeout: 3s
       retries: 30
@@ -22,7 +22,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: local
-      DB_URL: jdbc:postgresql://db:5432/novacart_v2
+      DB_URL: jdbc:postgresql://db:5432/novacart_boutique
       DB_PASSWORD: ${DB_PASSWORD:?}
       DEMO_PASSWORD_CLIENT: ${DEMO_PASSWORD_CLIENT:?}
       DEMO_PASSWORD_VENDEUR: ${DEMO_PASSWORD_VENDEUR:?}
@@ -40,7 +40,7 @@ services:
       timeout: 4s
       retries: 30
     ports:
-      - "127.0.0.1:8187:8187"
+      - "127.0.0.1:8189:8187"
   frontend:
     build: ./frontend
     depends_on:
@@ -48,6 +48,7 @@ services:
         condition: service_healthy
     environment:
       API_URL: http://backend:8187
+      NOVA_COOKIE: __Host-nova-boutique
       HOSTNAME: 0.0.0.0
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
@@ -56,6 +57,6 @@ services:
       timeout: 6s
       retries: 12
     ports:
-      - "127.0.0.1:3017:3000"
+      - "127.0.0.1:3019:3000"
 volumes:
   pgdata:

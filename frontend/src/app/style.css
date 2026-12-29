@@ -48,20 +48,11 @@ input::placeholder,textarea::placeholder{color:#8a95ab}
 .foot{grid-row:3;align-self:end}
 i{height:7px;width:7px;border-radius:50%;background:#21b083}
 [role=alert]{color:#a62538;background:#fff1f2;border-radius:10px;font-size:14px;margin:12px auto 0;padding:10px 14px}
-.workspace{display:grid;grid-template-columns:268px 1fr;height:100dvh;overflow:hidden}
-aside{padding:30px 20px 20px;background:#f6f8fc;border-right:1px solid #e7ebf4;display:flex;flex-direction:column}
-aside .brand{padding-left:6px}
-.fresh{margin:37px 0 28px}
 nav{display:grid;gap:6px}
-nav button{justify-content:flex-start;border-radius:12px;padding:13px 16px;color:#54647e;font-size:14px;gap:13px}
-nav button:hover{background:#edf0f8}
-nav button[aria-current]{color:var(--blue);background:#e7edff}
 .profile{margin-top:auto;padding:21px 0 3px;border-top:1px solid var(--line);display:flex;align-items:center;gap:11px;font-size:14px;font-weight:760}
 .avatar{background:#dce6ff;color:#1942d3;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:17px}
 .profile .icon{margin-left:auto}
-.main{display:flex;flex-direction:column;overflow:hidden;position:relative}
 header,.row{justify-content:space-between}
-header{border-bottom:1px solid #edf0f7;padding:20px 32px;font-size:17px}
 .pill{font-size:12px;font-weight:650;background:#eff7f5;padding:5px 11px;border-radius:20px;color:#197256;white-space:nowrap;width:max-content}
 .scroll,.library{overflow:auto;flex:1;min-height:0}
 .thread,.composer{width:min(92%,810px);margin:auto}
@@ -107,12 +98,8 @@ td{border-top:1px solid var(--line)}
 @media(max-width:850px){
  .login{display:block}.poster{display:none}.entry{min-height:100dvh;gap:28px;padding:24px 6%}
  .entry>.brand{display:flex;align-self:start}
- .workspace{display:flex;flex-direction:column}.main{flex:1}aside{padding:13px 4%;border:0;display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between;gap:12px}
  aside .brand{font-size:19px;padding:0}aside .brand svg{width:30px;height:30px}
- .fresh{order:3;margin:0;padding:9px;font-size:12px;gap:4px}
  .profile{margin:0;border:none;padding:0;font-size:12px;gap:5px}.profile small{font-size:10px}
- .avatar{display:none}nav{order:4;display:flex;gap:2px;flex-wrap:wrap}
- nav button{padding:9px;font-size:12px;gap:6px}header{display:none}
  .library{padding:26px 4%}.row{flex-wrap:wrap;gap:16px}.upload{padding:9px 14px}
 }
 @media(max-width:580px){
