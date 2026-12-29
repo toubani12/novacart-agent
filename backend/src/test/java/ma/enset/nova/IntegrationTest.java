@@ -169,7 +169,8 @@ class IntegrationTest {
 
     @Test void healthAndChatContract() throws Exception {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
-        mvc.perform(post("/api/chat")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/chat")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/session")).andExpect(status().isUnauthorized());
         login("pixel","VENDEUR");
         mvc.perform(get("/api/session?role=test").header("Authorization",bearer))
             .andExpect(status().isBadRequest());
