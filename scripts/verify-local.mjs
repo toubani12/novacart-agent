@@ -10,7 +10,7 @@ async function verify(role, account) {
   async function request(path, status, data) {
     const response = await fetch(origin + path, {
       method: data ? "POST" : "GET",
-      headers: { "Content-Type": "application/json", Cookie: cookie },
+      headers: { "X-NovaCart": "1", "Content-Type": "application/json", Cookie: cookie },
       body: data ? JSON.stringify(data) : undefined,
       redirect: "error",
       signal: AbortSignal.timeout(20000),

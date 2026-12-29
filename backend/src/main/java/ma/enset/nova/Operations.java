@@ -20,6 +20,14 @@ class Operations {
     record Command(String name, Map<String,String> parameters) {
         Command {
             check(name!=null && parameters!=null && Policy.ACTIONS.contains(name));
+            check(parameters.keySet().equals(switch (name) {
+                case "demanderRetour" -> Set.of("commande","motif");
+                case "modifierPrix" -> Set.of("produit","prix");
+                case "rembourser" -> Set.of("commande","montant");
+                case "creerCodePromo" -> Set.of("code","pourcentage");
+                case "mettreDocumentEnQuarantaine" -> Set.of("documentId");
+                default -> throw new Policy.Denied();
+            }));
             parameters = Collections.unmodifiableMap(new TreeMap<>(parameters));
         }
 

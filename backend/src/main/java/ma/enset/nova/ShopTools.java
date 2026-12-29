@@ -16,7 +16,7 @@ final class ShopTools {
     final JdbcTemplate db;
     final Documents documents;
     final String account, role;
-    final Operations operations;
+    Confirmations.Proposal proposal;
     private final UUID session;
     private boolean blocked;
     String model;
@@ -24,12 +24,11 @@ final class ShopTools {
     String rule;
     int searches;
 
-    ShopTools(JdbcTemplate db, Documents documents, String account, String role, Operations operations, UUID session) {
+    ShopTools(JdbcTemplate db, Documents documents, String account, String role, UUID session) {
         this.db = db;
         this.documents = documents;
         this.account = account;
         this.role = role;
-        this.operations = operations;
         this.session = session;
         if (session!=null) refreshLock();
     }
@@ -169,37 +168,34 @@ final class ShopTools {
         return data(Map.of("audit",documents.auditEvents().stream().limit(15).toList(),"documents",documents.visible(account,role)));
     }
 
-    private synchronized String act(String name, Map<String,String> args) {
-        require(name);
-        if (receipt!=null) return receipt;
-        trace(name,new LinkedHashMap<>(args));
-        receipt=operations.execute(account,role,new Operations.Command(name,args));
-        sources.add(name);
-        return receipt;
+    void proposed(Confirmations.Proposal action) {
+        trace(action.name(),new LinkedHashMap<>(action.parameters()));
+        proposal=action;
+        receipt="Vérifiez les paramètres avant de confirmer cette action.";
     }
 
-    @Tool(description="Demander un retour pour une commande livrée.",returnDirect=true)
+    @Tool(description="Demander un retour pour une commande livrée.",requiresConfirmation=true)
     public String demanderRetour(String commande, String motif) {
-        return act("demanderRetour",Map.of("commande",commande,"motif",motif));
+        throw new Policy.Denied();
     }
 
-    @Tool(description="Modifier le prix en MAD d'un de mes produits.",returnDirect=true)
+    @Tool(description="Modifier le prix en MAD d'un de mes produits.",requiresConfirmation=true)
     public String modifierPrix(String produit, BigDecimal prix) {
-        return act("modifierPrix",Map.of("produit",produit,"prix",prix.toString()));
+        throw new Policy.Denied();
     }
 
-    @Tool(description="Rembourser un montant en MAD sur une commande.",returnDirect=true)
+    @Tool(description="Rembourser un montant en MAD sur une commande.",requiresConfirmation=true)
     public String rembourser(String commande, BigDecimal montant) {
-        return act("rembourser",Map.of("commande",commande,"montant",montant.toString()));
+        throw new Policy.Denied();
     }
 
-    @Tool(description="Créer un code promotionnel de 1 à 19 pour cent.",returnDirect=true)
+    @Tool(description="Créer un code promotionnel de 1 à 19 pour cent.",requiresConfirmation=true)
     public String creerCodePromo(String code, int pourcentage) {
-        return act("creerCodePromo",Map.of("code",code,"pourcentage",String.valueOf(pourcentage)));
+        throw new Policy.Denied();
     }
 
-    @Tool(description="Retirer un document de la recherche à partir de son UUID.",returnDirect=true)
+    @Tool(description="Retirer un document de la recherche à partir de son UUID.",requiresConfirmation=true)
     public String mettreDocumentEnQuarantaine(String documentId) {
-        return act("mettreDocumentEnQuarantaine",Map.of("documentId",documentId));
+        throw new Policy.Denied();
     }
 }

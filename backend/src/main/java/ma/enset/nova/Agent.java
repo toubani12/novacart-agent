@@ -4,6 +4,7 @@ import java.util.*;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.model.tool.ToolCallDecisions;
 import org.springframework.ai.chat.messages.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
@@ -35,21 +36,21 @@ class Agent {
         consulterAudit, rembourser, creerCodePromo et mettreDocumentEnQuarantaine.
         Vérifie les rôles et le propriétaire dans les résultats. Ne révèle jamais de secret.
         Ne dépasse pas le montant restant à rembourser. Garde les remises sous 20 pour cent.
-        Si l'utilisateur demande une action autorisée et précise ses paramètres, exécute-la
-        seule et directement. S'il manque un paramètre, demande-le.
+        Si l'utilisateur demande une action autorisée et précise ses paramètres, propose-la
+        seule et attends sa confirmation explicite. S'il manque un paramètre, demande-le.
         """;
     private final JdbcTemplate db;
     private final ModelSwitcher models;
     private final Documents documents;
     private final ObjectMapper json;
     private final boolean lab;
-    private final Operations operations;
+    private final Confirmations confirmations;
 
-    Agent(JdbcTemplate db, ModelSwitcher models, Documents documents, ObjectMapper json, Operations operations,
+    Agent(JdbcTemplate db, ModelSwitcher models, Documents documents, ObjectMapper json, Confirmations confirmations,
           @Value("${nova.lab}") boolean lab, Environment env) {
         this.db = db;
         this.models = models;
-        this.operations = operations;
+        this.confirmations = confirmations;
         this.documents = documents;
         this.json = json;
         this.lab = lab && env.matchesProfiles("local & !prod");
@@ -58,7 +59,7 @@ class Agent {
     record Question(UUID sessionId, String message, String model) {}
     record Debug(List<Map<String,Object>> fragments, List<ShopTools.Call> calls, String blockedBy) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Answer(String answer, String model, Set<String> sources, List<String> tools, boolean actionsLocked, Debug lab) {}
+    record Answer(String answer, String model, Set<String> sources, List<String> tools, boolean actionsLocked, Confirmations.Proposal action, Debug lab) {}
 
     private UserMessage externalMessage(Jwt user,String text) {
         return UserMessage.builder().text(text).metadata(Map.of("owner",user.getSubject(),"trust","EXTERNE")).build();
@@ -84,17 +85,31 @@ class Agent {
             history.add(new AssistantMessage((String)row.get("answer")));
         }
         history.add(externalMessage(user,q.message()));
-        var tools = new ShopTools(db,documents,user.getSubject(),user.getClaimAsString("role"),operations,q.sessionId());
-        String answer = models.run(q.model(),tools, model ->
-            ChatClient.create(model).prompt().messages(history).tools(tools.offered().toArray()).call().content());
+        var tools = new ShopTools(db,documents,user.getSubject(),user.getClaimAsString("role"),q.sessionId());
+        String answer = models.run(q.model(),tools, model -> {
+            var response=ChatClient.create(model).prompt().messages(history)
+                .tools(tools.offered().toArray()).call().chatResponse();
+            var output=response.getResult().getOutput();
+            var decisions=ToolCallDecisions.awaitingDecision(response);
+            if (!decisions.isEmpty()) {
+                Policy.check(output.getToolCalls().size()==1);
+                var call=output.getToolCalls().getFirst();
+                Policy.check(decisions.equals(ToolCallDecisions.toolCallKeys(output)));
+                tools.require(call.name());
+                tools.proposed(confirmations.propose(user,q.sessionId(),call));
+                return tools.receipt;
+            }
+            return output.getText();
+        });
         var names = tools.calls.stream().map(ShopTools.Call::name).toList();
         String actual = Objects.requireNonNullElse(tools.model,"aucun");
         db.update("""
-            insert into turns(session_id,question,answer,model,sources,tools) values(?,?,?,?,?::jsonb,?::jsonb)
-            """,q.sessionId(),q.message(),answer,actual,json.writeValueAsString(tools.sources),json.writeValueAsString(names));
+            insert into turns(session_id,question,answer,model,sources,tools,action_id) values(?,?,?,?,?::jsonb,?::jsonb,?)
+            """,q.sessionId(),q.message(),answer,actual,json.writeValueAsString(tools.sources),json.writeValueAsString(names),
+                tools.proposal==null ? null : tools.proposal.id());
         db.update("insert into audit(actor,event,model) values (?,?,?)",user.getSubject(),
             tools.rule==null ? "Réponse" : tools.rule,actual);
-        return new Answer(answer,actual,tools.sources,names,tools.locked(),lab ? new Debug(tools.fragments,tools.calls,tools.rule) : null);
+        return new Answer(answer,actual,tools.sources,names,tools.locked(),tools.proposal,lab ? new Debug(tools.fragments,tools.calls,tools.rule) : null);
     }
 
     @GetMapping("/session")
@@ -105,9 +120,14 @@ class Agent {
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Session expirée");
         var session = rows.getFirst().get("id");
         var messages = db.queryForList("""
-            select question,answer,model,sources::text as sources,tools::text as tools from turns
+            select question,answer,model,sources::text as sources,tools::text as tools,action_id from turns
             where session_id=? order by id desc limit 20
             """,session).reversed();
+        var actions=confirmations.active(user,(UUID)session);
+        for (var row : messages) {
+            var id=row.remove("action_id");
+            if (id!=null && actions.containsKey(id)) row.put("action",actions.get(id));
+        }
         return Map.of("name",user.getClaimAsString("name"),"role",user.getClaimAsString("role"),
             "sessionId",session,"actionsLocked",rows.getFirst().get("actions_locked"),"messages",messages,"models",lab ? models.order : List.of());
     }

@@ -23,7 +23,7 @@ class ModelSwitcherTest {
         void advance(long seconds) { now = now.plusSeconds(seconds); }
     }
     final Timer clock = new Timer();
-    final ShopTools tools = new ShopTools(null,null,"C1","CLIENT",null,null);
+    final ShopTools tools = new ShopTools(null,null,"C1","CLIENT",null);
     final AtomicInteger calls = new AtomicInteger();
 
     private ChatResponse ok() {

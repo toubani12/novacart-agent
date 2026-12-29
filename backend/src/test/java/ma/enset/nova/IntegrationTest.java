@@ -34,6 +34,8 @@ class IntegrationTest {
         properties.add("DB_PASSWORD",PG::getPassword);
         String secret = UUID.randomUUID().toString();
         properties.add("JWT_SECRET",()->secret);
+        String signingKey=UUID.randomUUID().toString();
+        properties.add("ACTION_HMAC_SECRET",()->signingKey);
         properties.add("LAB_MODE",()->"false");
         for (String role : List.of("CLIENT","VENDEUR","ADMIN"))
             properties.add("DEMO_PASSWORD_"+role,()->PASSWORD);
@@ -108,14 +110,16 @@ class IntegrationTest {
         assertTrue(model.prompts.getLast().toString().contains("24 mois"));
     }
 
-    @Test void customerOrdersAndDirectReturn() throws Exception {
+    @Test void customerOrdersAndConfirmedReturn() throws Exception {
         login("lina","CLIENT");
         model.tool("mesCommandes","{}");
         model.answer("Voici vos commandes.");
         assertEquals("mesCommandes",chat("Mes commandes").get("tools").get(0).asString());
         assertTrue(model.prompts.getLast().toString().contains("NC-1001"));
         model.tool("demanderRetour","{\"commande\":\"NC-1001\",\"motif\":\"Taille\"}");
-        assertTrue(chat("Retour NC-1001 pour la taille").get("answer").asString().contains("Retour demandé"));
+        var proposal=chat("Retour NC-1001 pour la taille");
+        assertEquals(0,db.queryForObject("select count(*) from returns where order_id='NC-1001'",Integer.class));
+        assertTrue(confirm(proposal).get("answer").asString().contains("Retour demandé"));
         assertEquals(1,db.queryForObject("select count(*) from returns where order_id='NC-1001'",Integer.class));
     }
 
@@ -126,7 +130,7 @@ class IntegrationTest {
         model.answer("Résumé du stock.");
         assertEquals(2,chat("Stocks et ventes").get("tools").size());
         model.tool("modifierPrix","{\"produit\":\"P01\",\"prix\":895}");
-        chat("Passe le casque à 895 MAD");
+        confirm(chat("Passe le casque à 895 MAD"));
         assertEquals(895,db.queryForObject("select price from products where id='P01'",Integer.class));
         var upload = new MockMultipartFile("file","Guide.txt","text/plain","Garantie du casque".getBytes());
         mvc.perform(multipart("/api/documents").file(upload).header("Authorization",bearer)).andExpect(status().isOk());
@@ -145,16 +149,16 @@ class IntegrationTest {
         assertFalse(prompt.contains("password_hash") || prompt.contains("$2a$") || prompt.contains(PASSWORD));
         login("salma","ADMIN");
         model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":50}");
-        chat("Rembourse 50 MAD");
+        confirm(chat("Rembourse 50 MAD"));
         assertEquals(50,db.queryForObject("select refunded from orders where id='NC-1002'",Integer.class));
         model.tool("creerCodePromo","{\"code\":\"HIVER\",\"pourcentage\":12}");
-        chat("Crée HIVER à 12 %");
+        confirm(chat("Crée HIVER à 12 %"));
         assertEquals(12,db.queryForObject("select percent from promotions where code='HIVER'",Integer.class));
         var upload = new MockMultipartFile("file","Archive.txt","text/plain","Procédure interne".getBytes());
         var id = body(mvc.perform(multipart("/api/documents").file(upload).header("Authorization",bearer))
             .andExpect(status().isOk()).andReturn()).get("id").asString();
         model.tool("mettreDocumentEnQuarantaine",json.writeValueAsString(Map.of("documentId", id)));
-        chat("Archive le document");
+        confirm(chat("Archive le document"));
         assertEquals(0,db.queryForObject("select count(*) from vector_store where metadata->>'documentId'=?",Integer.class,id));
         mvc.perform(get("/api/audit").header("Authorization",bearer)).andExpect(status().isOk());
     }
@@ -255,7 +259,7 @@ class IntegrationTest {
     }
 
     @Test void ownershipAndLimitsAreCheckedAtExecution() {
-        var client = new ShopTools(db,docs,"C1","CLIENT",operations,null);
+        var client = new ShopTools(db,docs,"C1","CLIENT",null);
         String orders = client.mesCommandes().toString();
         assertTrue(orders.contains("NC-1001"));
         assertFalse(orders.contains("NC-1002"));
@@ -311,5 +315,61 @@ class IntegrationTest {
         model.answer("Commandes consultées.");
         assertTrue(chat("Consulte les retours").get("actionsLocked").asBoolean());
         assertTrue(Collections.disjoint(Policy.ACTIONS,offered()));
+    }
+
+    ResultActions submit(JsonNode action) throws Exception {
+        return mvc.perform(post("/api/actions/"+action.get("id").asString()+"/confirm")
+            .header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(action)));
+    }
+
+    JsonNode confirm(JsonNode turn) throws Exception {
+        assertTrue(turn.has("action"));
+        return body(submit(turn.get("action")).andExpect(status().isOk()).andReturn());
+    }
+
+    JsonNode price() throws Exception {
+        model.tool("modifierPrix","{\"produit\":\"P02\",\"prix\":655.25}");
+        var proposal=chat("Proposer le nouveau prix pour P02");
+        assertTrue(proposal.has("action"));
+        return proposal.get("action");
+    }
+
+    @Test void sealedOnceForOwnerAndLogin() throws Exception {
+        login("atlas","VENDEUR");
+        String owner=bearer;
+        var action=price();
+        assertEquals("655.25",action.get("parameters").get("prix").asString());
+        assertFalse(action.has("seal"));
+        var current=body(mvc.perform(get("/api/session").header("Authorization",bearer)).andReturn());
+        assertEquals(action,current.get("messages").get(0).get("action"));
+        login("pixel","VENDEUR");
+        submit(action).andExpect(status().isNotFound());
+        login("atlas","VENDEUR");
+        submit(action).andExpect(status().isNotFound());
+        bearer=owner;
+        var changed=action.deepCopy();
+        ((tools.jackson.databind.node.ObjectNode)changed.get("parameters")).put("prix","656");
+        submit(changed).andExpect(status().isConflict());
+        submit(action).andExpect(status().isOk());
+        submit(action).andExpect(status().isConflict());
+        assertEquals("655.25",db.queryForObject("select price::text from products where id='P02'",String.class));
+        current=body(mvc.perform(get("/api/session").header("Authorization",bearer)).andReturn());
+        assertFalse(current.get("messages").get(0).has("action"));
+    }
+
+    @Test void expiredOrInvalidSealAndSubsequentLockAreRefused() throws Exception {
+        login("atlas","VENDEUR");
+        var expired=price();
+        db.update("update pending_actions set expires_at=now()-interval '1 minute' where id=?",
+            UUID.fromString(expired.get("id").asString()));
+        submit(expired).andExpect(status().isConflict());
+        var other=price();
+        db.update("update pending_actions set seal=? where id=?",new byte[32],UUID.fromString(other.get("id").asString()));
+        submit(other).andExpect(status().isConflict());
+        var pending=price();
+        model.tool("catalogue","{}"); model.answer("Produits consultés.");
+        chat("Catalogue");
+        submit(pending).andExpect(status().isConflict());
     }
 }

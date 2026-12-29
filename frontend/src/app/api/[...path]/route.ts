@@ -6,7 +6,8 @@ const allowed = new Set(["GET session", "GET audit", "GET documents", "POST docu
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const path = (await context.params).path.join("/");
   const method = request.method;
-  if (!allowed.has(method + " " + path)) return new NextResponse(null, {status:404});
+  const confirmation = method === "POST" && /^actions\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/confirm$/.test(path);
+  if (!confirmation && !allowed.has(method + " " + path)) return new NextResponse(null, {status:404});
   if (request.nextUrl.search) return NextResponse.json({error:"Paramètres inattendus"}, {status:400});
   const site = request.headers.get("sec-fetch-site");
   if (method === "POST" && (request.headers.get("x-novacart") !== "1" || (site && site !== "same-origin")))
