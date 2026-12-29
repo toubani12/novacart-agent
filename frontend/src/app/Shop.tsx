@@ -52,7 +52,7 @@ function Workspace({children,user,exit}:{children:ReactNode;user:User;exit:()=>v
     ...user.role!=="CLIENT"?[{href:"/documents",title:"Documents",icon:BookOpen}]:[],
     ...user.role==="ADMIN"?[{href:"/audit",title:"Journal d’audit",icon:History}]:[]
   ];
-  const active=nav.find(n=>n.href===path)||(user.role==="CLIENT"&&path==="/commande"?{href:"/commande",title:"Commande"}:null);
+  const active=nav.find(n=>n.href===(path.startsWith("/produit/")?"/":path))||(user.role==="CLIENT"&&path==="/commande"?{href:"/commande",title:"Commande"}:null);
   return <CartProvider enabled={user.role==="CLIENT"} reload={reload}>
   <StoreContext.Provider value={{user,products:products??[],reload}}>
   <div className="workspace">

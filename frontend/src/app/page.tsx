@@ -18,7 +18,7 @@ export default function Boutique(){
     &&normalize([p.name,p.seller,details(p).features].join(" ")).includes(normalize(query)));
   if(sort)results.sort((a,b)=>sort==="nom"?a.name.localeCompare(b.name,"fr"):(sort==="prix"?1:-1)*(a.price-b.price));
   return <div className="content">
-    <div className="heading"><h2>Catégories</h2><span>{count(products.filter(p=>p.stock>0).length,"article")} en stock</span></div>
+    <div className="heading"><h2>Catégories en 3D</h2><span>{count(products.filter(p=>p.stock>0).length,"article")} en stock</span></div>
     <div className="categories">{categories.map((name,i)=>{
       const Icon=[LayoutGrid,Headphones,Keyboard,Monitor][i];
       return <button className="panel" key={name} onClick={()=>select(i)} aria-pressed={category===i}>

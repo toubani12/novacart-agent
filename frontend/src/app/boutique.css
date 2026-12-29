@@ -127,3 +127,37 @@ body:has(dialog[open]){overflow:hidden}
  .basketLine .preview{height:62px}
  .checkout li{font-size:12px}.checkout button{font-size:13px}
 }
+.preview{position:relative;overflow:hidden;background:radial-gradient(ellipse at 48% 22%,#f7f8ff,#e8ebfb)}
+.preview::before{content:"";position:absolute;bottom:3%;width:63%;left:19%;height:14%;background:radial-gradient(ellipse,#36406b38,transparent 67%);filter:blur(3px)}
+.preview img{width:100%;height:100%;min-height:0;object-fit:contain;position:absolute;inset:-3% 0 0;transition:transform .22s}
+.productLink{display:block;border-radius:12px}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+ .productLink:hover img{transform:perspective(540px) rotateY(-10deg) rotateZ(-3deg) scale(1.065)}
+}
+.back{font-size:14px;color:#2544be;font-weight:700;width:fit-content;margin-bottom:16px}
+.detail{display:grid;grid-template-columns:1.23fr 1fr;gap:clamp(18px,3vw,50px);padding:20px;margin:0 0 36px}
+.info{display:flex;flex-direction:column;gap:15px;align-items:stretch;padding:16px 14px 16px 0}
+.info h2{font-size:clamp(25px,2.8vw,38px)}
+.info>strong{font-size:23px;color:var(--blue)}
+.info p,.info ul{color:var(--muted);line-height:1.75}
+.info ul{padding-left:20px;margin:0}
+.info .line{border-top:1px solid var(--line);padding-top:18px;font-size:14px;flex-wrap:wrap}
+.info .quantity{margin:0;height:44px}
+.info .add{margin:0}
+.similar{margin-top:18px}
+.viewer{position:relative;min-height:390px}
+.viewer .preview{position:absolute;inset:0;height:100%}
+.viewer .preview::before{bottom:13%}
+.viewer .preview img{height:86%;top:0}
+.viewer canvas{position:absolute;inset:0;width:100%;height:calc(100% - 55px);opacity:0;transition:opacity .2s;cursor:grab}
+.viewer canvas:active{cursor:grabbing}
+.ready canvas{opacity:1}.ready img{visibility:hidden}
+.tools{position:absolute;left:50%;transform:translateX(-50%);bottom:15px;display:flex;padding:4px;background:white;border-radius:12px;box-shadow:0 3px 12px #15277413}
+.tools button{width:40px;height:36px;border-radius:8px}
+.tools button:hover{background:var(--pale);color:var(--blue)}
+.tools svg{width:18px}
+@media(max-width:830px){
+ .detail{grid-template-columns:1fr;gap:12px;padding:13px}.info{padding:4px;gap:10px}
+ .viewer{min-height:clamp(300px,53vw,430px)}
+}
+@media(max-width:430px){.info .inline{gap:8px}.info .add{font-size:12px;padding:13px 6px;gap:5px}}
