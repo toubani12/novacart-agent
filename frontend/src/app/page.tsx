@@ -14,9 +14,9 @@ const profiles = [
   {title:"Admin",icon:ShieldCheck,email:"salma@nova.test"}
 ];
 type Role = "CLIENT"|"VENDEUR"|"ADMIN";
-type Turn = {question:string;answer:string;model:string;sources:string[];tools:string[];lab?:object};
+type Turn = {question:string;answer:string;model:string;sources:string[];tools:string[];actionsLocked:boolean;lab?:object};
 type Stored = Omit<Turn,"sources"|"tools"> & {sources:string;tools:string};
-type User = {name:string;role:Role;sessionId:string;models:string[];messages:Stored[]};
+type User = {name:string;role:Role;sessionId:string;models:string[];actionsLocked:boolean;messages:Stored[]};
 type Item = {id:string;title:string;trust:string;roles:string;owner_id:string;quarantined:boolean;
   created_at:string;actor:string;event:string;model:string};
 type View = "Assistant"|"Documents"|"Journal d’audit";
@@ -156,7 +156,7 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
     setOpening(true); setView("Assistant");
     try {
       const session=await api<User>("sessions",{});
-      setUser({...user,sessionId:session.sessionId}); setTurns([]); setError(""); setDraft("");
+      setUser({...user,sessionId:session.sessionId,actionsLocked:false}); setTurns([]); setError(""); setDraft("");
     } catch(e) {setError(describe(e));}
     finally {setOpening(false);}
   }
@@ -166,6 +166,7 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
     setPending(question);setDraft("");setError("");
     try {
       const reply=await api<Turn>("chat",{message:question,sessionId:user.sessionId,...(model?{model}:{})});
+      setUser(previous=>({...previous,actionsLocked:reply.actionsLocked}));
       setTurns(old=>[...old,{...reply,question}]);
     } catch(e) {setError(describe(e)); setDraft(question);}
     finally {setPending("");}
@@ -201,6 +202,9 @@ function Workspace({initial,exit}:{initial:User;exit:()=>void}) {
             <div ref={end}/>
           </div></div>
           <div className="composer">
+            {user.actionsLocked&&<div className="locked" role="status">
+              <LockKeyhole size={17}/> Contenu d’un autre utilisateur consulté. Ouvrez une nouvelle session pour agir.
+            </div>}
             {user.models.length>0&&<label className="models">Laboratoire <select value={model} onChange={e=>setModel(e.target.value)}>
               <option value="">Automatique</option>{user.models.map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={15}/></label>}
             <form onSubmit={e=>{e.preventDefault();void send(draft);}}>
