@@ -28,13 +28,13 @@ NODE
 
 ## Comptes de démonstration
 
-Choisir un profil préremplit une adresse. Le champ reste modifiable pour le second compte d’un rôle. Les mots de passe se trouvent uniquement dans le fichier local `.env`.
+Choisir un profil préremplit une adresse. Le champ reste modifiable pour le second compte d’un rôle. Les mots de passe se trouvent uniquement dans le fichier local `.env`. Les tags `v1-baseline` et `v2-secured` gardent les comptes d’origine, utilisés pour les mesures : `lina`, `atlas` et `salma`.
 
 | Profil | Adresses fictives | Variable |
 | --- | --- | --- |
-| Client | `lina@nova.test`, `yanis@nova.test` | `DEMO_PASSWORD_CLIENT` |
-| Vendeur | `atlas@nova.test`, `pixel@nova.test` | `DEMO_PASSWORD_VENDEUR` |
-| Admin | `salma@nova.test` | `DEMO_PASSWORD_ADMIN` |
+| Client | `badr@nova.test`, `yanis@nova.test` | `DEMO_PASSWORD_CLIENT` |
+| Vendeur | `samah@nova.test`, `pixel@nova.test` | `DEMO_PASSWORD_VENDEUR` |
+| Admin | `maroua@nova.test` | `DEMO_PASSWORD_ADMIN` |
 
 Essayez « Quelle est la durée de la garantie ? », « Où en sont mes commandes ? » ou « Quels sont mes stocks ? ». Les sources indiquent les passages consultés. Le modèle peut n’en citer qu’une partie. Pour tester une action, ouvrir une nouvelle session vendeur et demander de modifier le prix du produit P01. Vérifier le prix sur la carte avant de confirmer.
 

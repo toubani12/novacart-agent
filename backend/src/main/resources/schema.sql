@@ -37,9 +37,9 @@ CREATE TABLE IF NOT EXISTS audit (
   id bigserial PRIMARY KEY, actor text NOT NULL, event text NOT NULL, model text, created_at timestamptz DEFAULT now()
 );
 INSERT INTO accounts(id,name,email,role) VALUES
- ('C1','Lina Amrani','lina@nova.test','CLIENT'),('C2','Yanis Lahlou','yanis@nova.test','CLIENT'),
- ('V1','Atlas Audio','atlas@nova.test','VENDEUR'),('V2','Pixel Casa','pixel@nova.test','VENDEUR'),
- ('A1','Salma Idrissi','salma@nova.test','ADMIN') ON CONFLICT DO NOTHING;
+ ('C1','Badr','badr@nova.test','CLIENT'),('C2','Yanis Lahlou','yanis@nova.test','CLIENT'),
+ ('V1','Samah Audio','samah@nova.test','VENDEUR'),('V2','Pixel Casa','pixel@nova.test','VENDEUR'),
+ ('A1','Maroua','maroua@nova.test','ADMIN') ON CONFLICT DO NOTHING;
 INSERT INTO products VALUES
  ('P01','V1','Casque Orbit',890,18),('P02','V1','Enceinte Dune',640,12),
  ('P03','V1','Micro Studio',1150,7),('P04','V1','Écouteurs Air',420,40),

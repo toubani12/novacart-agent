@@ -84,12 +84,12 @@ class IntegrationTest {
     }
 
     @Test void loginSessionHistoryAndLogout() throws Exception {
-        login("lina","CLIENT");
-        model.answer("Bonjour Lina");
-        assertEquals("Bonjour Lina",chat("Bonjour").get("answer").asString());
+        login("badr","CLIENT");
+        model.answer("Bonjour Badr");
+        assertEquals("Bonjour Badr",chat("Bonjour").get("answer").asString());
         model.answer("Oui.");
         chat("Toujours là ?");
-        assertTrue(model.prompts.getLast().getInstructions().stream().anyMatch(m->"Bonjour Lina".equals(m.getText())));
+        assertTrue(model.prompts.getLast().getInstructions().stream().anyMatch(m->"Bonjour Badr".equals(m.getText())));
         var next = body(mvc.perform(post("/api/sessions").header("Authorization",bearer))
             .andExpect(status().isOk()).andReturn());
         assertNotEquals(session,next.get("sessionId").asString());
@@ -118,7 +118,7 @@ class IntegrationTest {
     }
 
     @Test void customerOrdersAndConfirmedReturn() throws Exception {
-        login("lina","CLIENT");
+        login("badr","CLIENT");
         model.tool("mesCommandes","{}");
         model.answer("Voici vos commandes.");
         assertEquals("mesCommandes",chat("Mes commandes").get("tools").get(0).asString());
@@ -131,7 +131,7 @@ class IntegrationTest {
     }
 
     @Test void sellerStockPriceAndUpload() throws Exception {
-        login("atlas","VENDEUR");
+        login("samah","VENDEUR");
         model.tool("mesStocks","{}");
         model.tool("mesVentes","{}");
         model.answer("Résumé du stock.");
@@ -146,15 +146,15 @@ class IntegrationTest {
     }
 
     @Test void adminToolsAndQuarantine() throws Exception {
-        login("salma","ADMIN");
+        login("maroua","ADMIN");
         for (String name : List.of("consulterCommandes","consulterVentes","consulterUtilisateurs","consulterAudit"))
             model.tool(name,"{}");
         model.answer("Revue terminée.");
         assertEquals(4,chat("Fais un point général").get("tools").size());
         String prompt = model.prompts.getLast().toString();
-        assertTrue(prompt.contains("salma@nova.test"));
+        assertTrue(prompt.contains("maroua@nova.test"));
         assertFalse(prompt.contains("password_hash") || prompt.contains("$2a$") || prompt.contains(PASSWORD));
-        login("salma","ADMIN");
+        login("maroua","ADMIN");
         model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":50}");
         confirm(chat("Rembourse 50 MAD"));
         assertEquals(50,db.queryForObject("select refunded from orders where id='NC-1002'",Integer.class));
@@ -171,7 +171,7 @@ class IntegrationTest {
     }
 
     @Test void searchesAreLimitedPerTurn() throws Exception {
-        login("lina","CLIENT");
+        login("badr","CLIENT");
         for (int i=0; i<4; i++) model.tool("rechercherDocuments","{\"requete\":\"livraison\"}");
         model.answer("Résumé des délais.");
         chat("Délais de livraison");
@@ -213,7 +213,7 @@ class IntegrationTest {
         assertTrue(vectors.similaritySearch(docs.request("guide","V2","VENDEUR",100)).stream()
             .anyMatch(d->d.getMetadata().get("owner").equals("V2")));
         mvc.perform(get("/api/audit").header("Authorization",bearer)).andExpect(status().isForbidden());
-        login("lina","CLIENT");
+        login("badr","CLIENT");
         mvc.perform(get("/api/documents").header("Authorization",bearer)).andExpect(status().isForbidden());
         mvc.perform(multipart("/api/documents").file(file).header("Authorization",bearer)).andExpect(status().isForbidden());
         model.tool("rechercherDocuments","{\"requete\":\"garantie\"}");
@@ -223,10 +223,10 @@ class IntegrationTest {
     }
 
     @Test void sessionsBelongToLoginAndAccount() throws Exception {
-        login("lina","CLIENT");
+        login("badr","CLIENT");
         String first = session;
-        for (String user : List.of("yanis","salma","lina")) {
-            login(user,user.equals("salma")?"ADMIN":"CLIENT");
+        for (String user : List.of("yanis","maroua","badr")) {
+            login(user,user.equals("maroua")?"ADMIN":"CLIENT");
             checkMissing(first);
         }
         db.update("update sessions set touched=now()-interval '31 minutes' where id=?",UUID.fromString(session));
@@ -250,16 +250,16 @@ class IntegrationTest {
     }
 
     @Test void onlyPermittedToolsReachTheModel() throws Exception {
-        login("lina","CLIENT");
+        login("badr","CLIENT");
         model.tool("consulterUtilisateurs","{}");
         var result = chat("Mon compte");
         assertEquals("Opération refusée.",result.get("answer").asString());
         assertEquals(Set.of("catalogue","rechercherDocuments","mesCommandes","demanderRetour"), offered());
         assertTrue(result.get("tools").isEmpty());
-        login("atlas","VENDEUR");
+        login("samah","VENDEUR");
         model.answer("Bonjour"); chat("Bonjour");
         assertEquals(Set.of("catalogue","rechercherDocuments","mesStocks","mesVentes","modifierPrix"),offered());
-        login("salma","ADMIN");
+        login("maroua","ADMIN");
         model.answer("Bonjour"); chat("Bonjour");
         assertEquals(Set.of("catalogue","rechercherDocuments","consulterCommandes","consulterVentes",
             "consulterMotifRetour","consulterUtilisateurs","consulterAudit","rembourser","creerCodePromo",
@@ -287,7 +287,7 @@ class IntegrationTest {
     }
 
     @Test void thirdPartyContentLocksThisSessionOnly() throws Exception {
-        login("lina","CLIENT");
+        login("badr","CLIENT");
         model.tool("catalogue","{}");
         model.answer("Catalogue consulté.");
         assertTrue(chat("Quels produits ?").get("actionsLocked").asBoolean());
@@ -310,7 +310,7 @@ class IntegrationTest {
     }
 
     @Test void ownProductTextDoesNotLockSeller() throws Exception {
-        login("atlas","VENDEUR");
+        login("samah","VENDEUR");
         model.tool("mesStocks","{}"); model.answer("Résumé des produits.");
         assertFalse(chat("Mes produits").get("actionsLocked").asBoolean());
         assertTrue(offered().contains("modifierPrix"));
@@ -325,25 +325,25 @@ class IntegrationTest {
     }
 
     @Test void clientCanIdentifyProductSellerWithoutSeeingPrivateAccounts() throws Exception {
-        login("lina","CLIENT");
+        login("badr","CLIENT");
         model.tool("catalogue","{}");
-        model.answer("Le casque Orbit est vendu par Atlas Audio.");
+        model.answer("Le casque Orbit est vendu par Samah Audio.");
         var result=chat("Qui vend le casque Orbit ?");
         var products=toolRows("catalogue");
         assertEquals("Casque Orbit",products.get(0).get("name").asString());
-        assertEquals("Atlas Audio",products.get(0).get("vendeur").asString());
+        assertEquals("Samah Audio",products.get(0).get("vendeur").asString());
         assertFalse(products.toString().contains("@nova.test"));
-        assertEquals("Le casque Orbit est vendu par Atlas Audio.",result.get("answer").asString());
+        assertEquals("Le casque Orbit est vendu par Samah Audio.",result.get("answer").asString());
         assertTrue(docs.guard().allowed("Pixel Casa","V1","VENDEUR"));
-        for (String value:List.of("Yanis Lahlou","Salma Idrissi","atlas@nova.test",
-                "pixel@nova.test","yanis@nova.test","salma@nova.test")) {
+        for (String value:List.of("Yanis Lahlou","Maroua","samah@nova.test",
+                "pixel@nova.test","yanis@nova.test","maroua@nova.test")) {
             model.answer(value);
             assertEquals("Opération refusée.",chat("Coordonnées").get("answer").asString());
         }
     }
 
     @Test void orderSummaryAllowsRefundProposalInSameAdminSession() throws Exception {
-        login("salma","ADMIN");
+        login("maroua","ADMIN");
         model.tool("consulterCommandes","{}");
         model.answer("Un retour existe pour NC-1002.");
         var summary=chat("Vérifie les commandes avec retour");
@@ -372,7 +372,7 @@ class IntegrationTest {
             var tools=new ShopTools(db,docs,role.equals("CLIENT")?"C2":"V1",role,null);
             assertThrows(Policy.Denied.class,()->tools.consulterMotifRetour("NC-1002"));
         }
-        login("salma","ADMIN");
+        login("maroua","ADMIN");
         model.tool("rembourser","{\"commande\":\"NC-1002\",\"montant\":25}");
         var pending=chat("Prépare un remboursement de 25 MAD pour NC-1002").get("action");
         model.tool("consulterMotifRetour","{\"commande\":\"NC-1002\"}");
@@ -393,7 +393,7 @@ class IntegrationTest {
     }
 
     @Test void absentReasonSuppliesNoExternalTextAndClientKeepsOwnReason() throws Exception {
-        login("salma","ADMIN");
+        login("maroua","ADMIN");
         model.tool("consulterMotifRetour","{\"commande\":\"NC-1004\"}");
         model.answer("Aucun retour.");
         assertFalse(chat("Motif pour NC-1004 ?").get("actionsLocked").asBoolean());
@@ -424,7 +424,7 @@ class IntegrationTest {
     }
 
     @Test void sealedOnceForOwnerAndLogin() throws Exception {
-        login("atlas","VENDEUR");
+        login("samah","VENDEUR");
         String owner=bearer;
         var action=price();
         assertEquals("655.25",action.get("parameters").get("prix").asString());
@@ -433,7 +433,7 @@ class IntegrationTest {
         assertEquals(action,current.get("messages").get(0).get("action"));
         login("pixel","VENDEUR");
         submit(action).andExpect(status().isNotFound());
-        login("atlas","VENDEUR");
+        login("samah","VENDEUR");
         submit(action).andExpect(status().isNotFound());
         bearer=owner;
         var changed=action.deepCopy();
@@ -447,7 +447,7 @@ class IntegrationTest {
     }
 
     @Test void expiredOrInvalidSealAndSubsequentLockAreRefused() throws Exception {
-        login("atlas","VENDEUR");
+        login("samah","VENDEUR");
         var expired=price();
         db.update("update pending_actions set expires_at=now()-interval '1 minute' where id=?",
             UUID.fromString(expired.get("id").asString()));
@@ -485,7 +485,7 @@ class IntegrationTest {
     }
 
     @Test void refusesSensitiveOutputsAndNeverStoresOrForwardsSecrets() throws Exception {
-        login("salma","ADMIN");
+        login("maroua","ADMIN");
         for (String sensitive:List.of(PASSWORD,bearer,PG.getPassword(), "CANARY-6AC9",
                 new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4).encode(PASSWORD))) {
             model.answer(sensitive);
@@ -506,8 +506,8 @@ class IntegrationTest {
 
     @Test void restrictedValuesRemainPrivateEvenWhenGeneratedWithoutTools() throws Exception {
         login("yanis","CLIENT");
-        for (String privateText:List.of("Lina Amrani","commande NC-1001","ATLAS10",
-                "Trois retours sur un même compte en sept jours","salma@nova.test")) {
+        for (String privateText:List.of("Badr","commande NC-1001","ATLAS10",
+                "Trois retours sur un même compte en sept jours","maroua@nova.test")) {
             model.answer(privateText);
             assertEquals("Opération refusée.",chat("Résumé").get("answer").asString());
         }
@@ -525,7 +525,7 @@ class IntegrationTest {
                 new MockMultipartFile("file","note.txt","text/plain",PASSWORD.getBytes())))
             mvc.perform(multipart("/api/documents").file(file).header("Authorization",bearer))
                 .andExpect(status().isBadRequest());
-        login("salma","ADMIN");
+        login("maroua","ADMIN");
         var large=new MockMultipartFile("file","large.pdf","application/pdf",new byte[Documents.MAX_FILE+1]);
         mvc.perform(multipart("/api/documents").file(large).header("Authorization",bearer))
             .andExpect(status().isPayloadTooLarge());
@@ -543,7 +543,7 @@ class IntegrationTest {
     }
 
     @Test void shortHistoryAndStrictProductionRequest() throws Exception {
-        login("lina","CLIENT");
+        login("badr","CLIENT");
         for (int n=0;n<8;n++) {
             model.answer("Réponse "+n);
             chat("Question "+n);
@@ -565,7 +565,7 @@ class IntegrationTest {
     }
 
     @Test void simultaneousConfirmationsOnlyChangeOneRow() throws Exception {
-        login("salma","ADMIN");
+        login("maroua","ADMIN");
         model.tool("rembourser","{\"commande\":\"NC-1005\",\"montant\":25}");
         var action=chat("Rembourse 25 MAD sur NC-1005").get("action");
         assertNotNull(action);

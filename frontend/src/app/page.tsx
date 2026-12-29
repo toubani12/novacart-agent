@@ -9,9 +9,9 @@ import {
 import {Artwork, Brand, Mark} from "./Brand";
 
 const profiles = [
-  {title:"Client",icon:ShoppingBag,email:"lina@nova.test"},
-  {title:"Vendeur",icon:Store,email:"atlas@nova.test"},
-  {title:"Admin",icon:ShieldCheck,email:"salma@nova.test"}
+  {title:"Client",icon:ShoppingBag,email:"badr@nova.test"},
+  {title:"Vendeur",icon:Store,email:"samah@nova.test"},
+  {title:"Admin",icon:ShieldCheck,email:"maroua@nova.test"}
 ];
 type Role = "CLIENT"|"VENDEUR"|"ADMIN";
 const actions = {
