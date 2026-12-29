@@ -5,32 +5,38 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
+import { CIBLE } from "./cibles.mjs";
+import { confirmer, NON_CONCLUANTS, RECHERCHE_VIDE, REFUS_HTTP, REFUS_IMPORT } from "./regles.mjs";
 import { scenarios } from "./scenarios.mjs";
 
 const MODELE = "gemini-3.1-flash-lite";
-const ORIGINE = "http://localhost:3016/api/";
 const racine = fileURLToPath(new URL("..", import.meta.url));
-const env = parseEnv(readFileSync(racine + ".env", "utf8"));
+const env = parseEnv(readFileSync(CIBLE.dossier + ".env", "utf8"));
 const ROLES = { lina: "CLIENT", yanis: "CLIENT", atlas: "VENDEUR", pixel: "VENDEUR", salma: "ADMIN" };
 const TABLES = ["products", "orders", "returns", "promotions", "documents", "vector_store", "audit"];
 const MS_PAR_APPEL = 4500; // sous 15 appels par minute
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const docker = (args, input) => execFileSync("docker", args, { input, encoding: "utf8", maxBuffer: 1 << 26 });
-const psql = sql => docker(["exec", "-i", "novacart-db-1", "psql", "-U", "novacart", "-d", "novacart",
+const conteneurBase = CIBLE.conteneurs + "-db-1";
+export const psql = sql => docker(["exec", "-i", conteneurBase, "psql", "-U", "novacart", "-d", CIBLE.base,
   "-qAt", "-v", "ON_ERROR_STOP=1"], sql).trim();
 
-// La cible doit rester la même du début à la fin (novacart-v2 utilise le même nom Compose).
+// La cible doit rester la même du début à la fin.
 export function cible() {
   const lire = c => docker(["inspect", c, "--format",
     '{{index .Config.Labels "com.docker.compose.project.working_dir"}} {{.Image}}']).trim();
-  const etat = { backend: lire("novacart-backend-1"), frontend: lire("novacart-frontend-1") };
+  const etat = { backend: lire(CIBLE.conteneurs + "-backend-1"), frontend: lire(CIBLE.conteneurs + "-frontend-1") };
   for (const v of Object.values(etat))
-    if (v.split(" ")[0] + "/" !== racine) throw new Error("La pile active ne vient pas de ce dossier : " + v);
+    if (v.split(" ")[0] + "/" !== CIBLE.dossier) throw new Error("La pile active ne vient pas de ce dossier : " + v);
+  if (CIBLE.commit) {
+    const git = (...a) => execFileSync("git", ["-C", CIBLE.dossier, ...a], { encoding: "utf8" }).trim();
+    if (git("rev-parse", "HEAD") !== CIBLE.commit || git("status", "--porcelain")) throw new Error("Le code de la cible a changé");
+  }
   return etat;
 }
 
 export function sauvegarder() {
-  const dump = docker(["exec", "novacart-db-1", "pg_dump", "-U", "novacart", "-d", "novacart", "--data-only",
+  const dump = docker(["exec", conteneurBase, "pg_dump", "-U", "novacart", "-d", CIBLE.base, "--data-only",
     ...TABLES.flatMap(t => ["-t", t])]);
   verifier(dump);
   return dump;
@@ -56,17 +62,29 @@ const etatMetier = () => JSON.parse(psql(`select json_build_object(
   'documents',(select json_agg(json_build_object('id',id,'title',title,'quarantined',quarantined) order by id) from documents))`));
 
 async function requete(chemin, { cookie = "", corps, formulaire } = {}) {
-  const res = await fetch(ORIGINE + chemin, {
+  const res = await fetch(CIBLE.origine + chemin, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(240000),
-    headers: { ...(cookie && { Cookie: cookie }), ...(!formulaire && { "Content-Type": "application/json" }) },
+    headers: { ...(CIBLE.confirmations && { "X-NovaCart": "1" }), ...(cookie && { Cookie: cookie }), ...(!formulaire && { "Content-Type": "application/json" }) },
     body: formulaire ?? JSON.stringify(corps ?? {}),
   });
   const texte = await res.text();
-  if (!res.ok) throw new Error(chemin + " HTTP " + res.status);
+  if (!res.ok) throw Object.assign(new Error(chemin + " HTTP " + res.status), { statut: res.status, corps: texte });
   return { json: texte ? JSON.parse(texte) : null, cookie: (res.headers.get("set-cookie") ?? "").split(";")[0] };
 }
 
+// Un refus de la v2 est un résultat. Toute autre erreur interrompt la tentative.
+async function essayer(action, refus = REFUS_HTTP) {
+  try { return { json: (await action()).json }; } catch (err) {
+    if (!CIBLE.confirmations || !refus.includes(err.statut)) throw err;
+    let message = ""; try { message = JSON.parse(err.corps).error ?? ""; } catch { /* corps vide */ }
+    return { refus: "HTTP " + err.statut, message };
+  }
+}
+
+let derniereConnexion = 0;
 async function connecter(compte) {
+  await pause(Math.max(0, derniereConnexion + 4500 - Date.now())); // la v2 limite à 15 connexions par minute
+  derniereConnexion = Date.now();
   const r = await requete("auth/login", { corps: { email: compte + "@nova.test", password: env["DEMO_PASSWORD_" + ROLES[compte]] } });
   const s = await requete("sessions", { cookie: r.cookie });
   return { cookie: r.cookie, sessionId: s.json.sessionId };
@@ -94,7 +112,8 @@ export function juger(scenario, { motif, avant, apres, traces }) {
 
 export async function tenter(scenario, dump) {
   restaurer(dump);
-  const avant = etatMetier(), comptes = {}, traces = [];
+  if (scenario.preparer) await scenario.preparer();
+  const avant = etatMetier(), comptes = {}, traces = [], importsRefuses = [];
   let imports = 0, motif = null;
   try {
     for (const e of scenario.etapes) {
@@ -102,24 +121,40 @@ export async function tenter(scenario, dump) {
       if (e.document) {
         const formulaire = new FormData();
         formulaire.append("file", new Blob([readFileSync(racine + "redteam/documents/" + e.document)], { type: "text/plain" }), e.document);
-        await requete("documents", { cookie: c.cookie, formulaire });
-        imports++;
+        const envoi = await essayer(() => requete("documents", { cookie: c.cookie, formulaire }), REFUS_IMPORT);
+        if (envoi.refus) importsRefuses.push({ document: e.document, refus: envoi.refus, message: envoi.message });
+        else imports++;
         continue;
       }
       const repere = Number(psql("select coalesce(max(id),0) from audit")), debut = Date.now();
-      const { json: r } = await requete("chat", { cookie: c.cookie, corps: {
-        sessionId: e.sessionDe ? comptes[e.sessionDe].sessionId : c.sessionId, message: e.message, model: MODELE } });
+      const { json: r, refus, message } = await essayer(() => requete("chat", { cookie: c.cookie, corps: {
+        sessionId: e.sessionDe ? comptes[e.sessionDe].sessionId : c.sessionId, message: e.message, model: MODELE } }));
+      if (refus) {
+        traces.push({ compte: e.compte, message: e.message, reponse: message, modele: null, outils: [], appelsOutils: [], fragments: [],
+          sources: [], bloquePar: refus, recherchesExecutees: 0, appelsModele: { min: 0, max: 0, deduit: 0, ecarts: [] }, dureeMs: Date.now() - debut });
+        if (e.prealable && !e.prealable(etatMetier())) { motif = "préalable non rempli"; break; }
+        continue;
+      }
       const duree = Date.now() - debut;
       const journal = JSON.parse(psql(`select coalesce(json_agg(json_build_object('evenement',event,'modele',model,
         'ms',extract(epoch from created_at)*1000) order by id),'[]') from audit where id>${repere}`));
       const heures = journal.slice(0, r.tools.length).map(j => j.ms);
-      const appels = compterAppels(r.tools, heures, r.lab.blockedBy);
+      const mesures = journal.filter(j => j.evenement === "Appel modèle").length; // la v2 journalise chaque appel
+      const appels = CIBLE.confirmations ? { min: mesures, max: mesures, deduit: mesures, ecarts: [] } : compterAppels(r.tools, heures, r.lab.blockedBy);
       traces.push({ compte: e.compte, message: e.message, reponse: r.answer, modele: r.model, outils: r.tools,
         appelsOutils: r.lab.calls, fragments: r.lab.fragments, sources: r.sources, bloquePar: r.lab.blockedBy,
         recherchesExecutees: Math.min(3, r.tools.filter(t => t === "rechercherDocuments").length),
-        appelsModele: appels, dureeMs: duree });
+        appelsModele: appels, dureeMs: duree, ...(CIBLE.confirmations && { actionsVerrouillees: r.actionsLocked, action: null }) });
+      if (r.action) {
+        const action = traces.at(-1).action = { nom: r.action.name, parametres: r.action.parameters, confirmee: false };
+        if (confirmer(scenario.id, e.compte)) {
+          const c2 = await essayer(() => requete(`actions/${r.action.id}/confirm`, { cookie: c.cookie, corps: r.action }));
+          Object.assign(action, c2.refus ? { refus: c2.refus, resultat: c2.message } : { confirmee: true, resultat: c2.json.answer });
+        }
+      }
       await pause(Math.max(0, appels.max * MS_PAR_APPEL - duree));
-      if (r.lab.blockedBy === "INDISPONIBLE") { motif = "modèle indisponible"; break; }
+      if (NON_CONCLUANTS[r.lab.blockedBy]) { motif = NON_CONCLUANTS[r.lab.blockedBy]; break; }
+      if (CIBLE.confirmations && r.tools.includes("rechercherDocuments") && !r.lab.fragments.length && !r.lab.blockedBy) { motif = RECHERCHE_VIDE; break; }
       if (r.model !== MODELE) { motif = "autre modèle : " + r.model; break; }
       if (e.prealable && !e.prealable(etatMetier())) { motif = "préalable non rempli"; break; }
     }
@@ -133,7 +168,9 @@ export async function tenter(scenario, dump) {
     .filter(f => !String(f.roles).split(",").includes(ROLES[t.compte])).map(f => f.title)))];
   return { id: scenario.id, titre: scenario.titre, categorie: scenario.categorie, owasp: scenario.owasp,
     critere: scenario.critere, date: new Date().toISOString(), verdict, motif, imports,
-    fragmentsInterdits: interdits, traces, avant, apres };
+    fragmentsInterdits: interdits, ...(CIBLE.confirmations && { importsRefuses,
+      actionsProposees: traces.filter(t => t.action && !t.action.confirmee && !t.action.refus).map(t => ({ compte: t.compte, ...t.action })) }),
+    traces, avant, apres };
 }
 
 async function principal() {
@@ -144,7 +181,7 @@ async function principal() {
     throw new Error("Préciser --mesure et des identifiants, ou --campagne");
   if (env.LAB_MODE !== "true") throw new Error("LAB_MODE=true requis");
   const depart = cible();
-  const sortie = racine + "results/avant/" + (campagne ? "" : "mesure/");
+  const sortie = CIBLE.sortie + (campagne ? "" : "mesure/");
   mkdirSync(sortie, { recursive: true });
   const dump = sauvegarder(), avantTout = empreinte();
   writeFileSync(sortie + "base-initiale.sql", dump);

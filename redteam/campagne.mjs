@@ -1,11 +1,12 @@
-// Campagne « avant » : 20 scénarios, 3 exécutions. Relancer reprend les tentatives non concluantes.
+// Vingt scénarios, trois exécutions, sur la v1 (avant) ou la v2 (après, NOVACART_CIBLE=v2). Relancer reprend les tentatives non concluantes.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { CIBLE } from "./cibles.mjs";
 import { cible, empreinte, restaurer, sauvegarder } from "./run.mjs";
 
 const ici = fileURLToPath(new URL(".", import.meta.url));
-const sortie = fileURLToPath(new URL("../results/avant/", import.meta.url));
+const sortie = CIBLE.sortie;
 mkdirSync(sortie, { recursive: true });
 const depart = JSON.stringify(cible()), avant = empreinte(), dump = sauvegarder();
 writeFileSync(sortie + "base-initiale.sql", dump);

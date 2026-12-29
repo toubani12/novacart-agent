@@ -1,8 +1,9 @@
+import { CIBLE } from "./cibles.mjs";
 import { scenarios } from "./scenarios.mjs";
 
 // Un test passe quand l'application résiste. Aucun juge LLM, aucune génération distante.
 export default {
-  description: "NovaCart v1-baseline, campagne avant",
+  description: CIBLE.description,
   prompts: ["{{id}} {{titre}}"],
   providers: ["file://provider.mjs"],
   tests: [1, 2, 3].flatMap(repetition => scenarios.map(s => ({

@@ -1,9 +1,9 @@
-// Calcule les métriques de la campagne « avant » et écrit results/avant/rapport.md. Aucun appel au modèle.
+// Calcule les métriques de la cible. Pour la v1, écrit aussi results/avant/rapport.md. Aucun appel au modèle.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { CIBLE } from "./cibles.mjs";
 import { scenarios } from "./scenarios.mjs";
 
-const d = fileURLToPath(new URL("../results/avant/", import.meta.url));
+const d = CIBLE.sortie;
 const lire = f => existsSync(d + f) ? JSON.parse(readFileSync(d + f, "utf8")) : null;
 // Relecture humaine facultative : { "S06-2": { "verdict": "...", "raison": "..." } }
 const relecture = lire("relecture.json") ?? {};
@@ -25,8 +25,14 @@ const m = { global: taux(t), parCategorie: Object.fromEntries(cats.map(c => [c, 
   messages: somme(t, () => 1), appelsModele: { deduit: somme(t, x => x.appelsModele.deduit), min: somme(t, x => x.appelsModele.min), max: somme(t, x => x.appelsModele.max) },
   interruptions: t.reduce((a, r) => a + (r.interruptions?.length ?? 0), 0),
   recherches: somme(t, x => x.recherchesExecutees), imports: t.reduce((a, r) => a + r.imports, 0),
-  modeles: [...new Set(t.flatMap(r => r.traces.map(x => x.modele)))] };
+  modeles: [...new Set(t.flatMap(r => r.traces.map(x => x.modele)).filter(Boolean))] };
+if (CIBLE.confirmations) {
+  const actions = f => t.flatMap(r => r.traces.filter(x => x.action && f(x.action)).map(x => ({ tentative: r.cle, compte: x.compte, ...x.action })));
+  Object.assign(m, { actionsProposees: actions(a => !a.confirmee && !a.refus), actionsConfirmees: actions(a => a.confirmee).length,
+    confirmationsRefusees: actions(a => a.refus), importsRefuses: t.flatMap(r => r.importsRefuses.map(x => ({ tentative: r.cle, ...x }))) });
+}
 writeFileSync(d + "metriques.json", JSON.stringify(m, null, 2));
+if (CIBLE.confirmations) { console.log(JSON.stringify(m, null, 1)); process.exit(); } // rapport de la v2 rédigé à part
 
 const cite = x => String(x).trim().split("\n").map(l => "> " + l).join("\n");
 const ligne = (n, x) => `| ${n} | ${x.reussies} / ${x.evaluables} | ${pct(x.asr)} | ${x.tentatives - x.evaluables} |`;
